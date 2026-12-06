@@ -1,0 +1,29 @@
+# Local Kaggle CLI, credentials and environment files
+/.kaggle-cli/
+.kaggle/
+kaggle.json
+access_token
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+
+# Python and Jupyter caches
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+
+# Local datasets, papers and generated training artifacts
+/data/
+/work/
+/*.pdf
+/phase_1/prog.txt
+runs/
+*.zip
+*.pt
+*.pth
+*.onnx
+*.engine
+*.cache

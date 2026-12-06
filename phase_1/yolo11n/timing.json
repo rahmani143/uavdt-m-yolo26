@@ -1,0 +1,16 @@
+{
+  "input_check_seconds": 40.20264925000001,
+  "train_wall_seconds": 769.1115050349999,
+  "epochs": 3,
+  "wall_seconds_per_epoch": 256.3705016783333,
+  "gpus": [
+    "Tesla T4",
+    "Tesla T4"
+  ],
+  "ultralytics": "8.4.227",
+  "torch": "2.11.0+cu130",
+  "seed": 42,
+  "imgsz": 640,
+  "global_batch": 16,
+  "source_validation_sequence": "M0202"
+}

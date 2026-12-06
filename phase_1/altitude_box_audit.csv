@@ -1,0 +1,5 @@
+role,sequences,frames,boxes,small_pct,medium_pct,large_pct
+source_train,10,7657,139238,41.99,54.49,3.52
+test_low,8,6987,99867,40.98,51.99,7.04
+test_medium,10,7925,171551,82.66,16.8,0.54
+test_high,2,1680,104466,94.49,5.51,0.0
