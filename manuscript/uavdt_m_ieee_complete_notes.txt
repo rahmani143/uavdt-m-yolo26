@@ -1,0 +1,826 @@
+UAVDT-M IEEE PAPER — COMPLETE WRITING AND EVIDENCE FILE
+========================================================
+
+Use this file as the consolidated writing source for the IEEE conference paper. Part A gives manuscript-ready text and captions. Part B preserves the complete numbered experimental observations and archive paths from observations.md. Part C supplies the operating-point, timing, uncertainty, and ablation tables directly from the saved data. Part D records decisions and pending submission items.
+
+Working title
+Full-Frame and Tiled Inference for Small-Vehicle Detection Under UAV Altitude Shift
+
+Primary question
+When the checkpoint, achieved false-positive rate and measured processing time are controlled, how does tiled inference compare with higher-resolution full-frame inference on high-altitude UAV video?
+
+Main findings to lead with
+1. Full-frame 640 at confidence 0.25 recovered 77.52% of 16 to <24 px vehicles at low altitude and 5.94% at high altitude. Matching IoU was 0.50.
+2. Tiled 640 led full-frame 960 across all 17 pooled false-positive ceilings. This finding is specific to the pooled official high-altitude split. At the 2 FP/frame ceiling on M0601, full-frame 960 led by 1.32 percentage points.
+3. Full-frame 1152 reversed the pooled point-estimate ranking at comparable latency. Near 10 FP/frame, recall was 26.95% versus 25.82%, with median latency 14.73 versus 14.66 ms/frame. The paired difference was +1.12 pp, with a 95% interval of -0.19 to +2.56 for the primary 32-frame blocks.
+4. On M0501, full-frame 1056 led by +5.82 pp near 2 FP/frame (95% interval +3.41 to +9.18). The sequence is a separate within-UAVDT-M evaluation, and its operating point differs from the official pooled result.
+5. The controlled 2 × 2 SAHI merge experiment held pre-merge candidates fixed and produced 4.76% to 20.87% AP50–95 at cap 300. This establishes configuration sensitivity in the tested setting.
+
+Writing priority
+Use the recall-versus-FP curve, repeated latency measurements, paired intervals, and the controlled merge ablation for the main argument. The size and confidence breakdowns explain the choice of target size band. The single-seed augmentation result belongs in the supporting analysis or appendix if space is limited.
+
+
+PART A — PAPER TEXT AND FIGURE CAPTIONS
+
+Full-Frame and Tiled Inference for Small-Vehicle Detection Under UAV Altitude Shift
+------------------------------------------------------------------------------
+
+Authors and affiliations to be confirmed
+
+Abstract
+--------
+
+Overlapping tiles can improve small-object recall in aerial video, but their value depends on the resolution and cost of the full-frame baseline. We evaluate a fixed YOLO26n checkpoint trained on low-altitude UAVDT-M video and compare tiled and full-frame inference on 1,680 high-altitude frames across 17 false-positive ceilings. At approximately 10 false positives per frame, recall for 16 to less than 24 px vehicles was 21.42% for full-frame 960 and 25.82% for tiled 640. Full-frame 1152 reached 26.95% at comparable measured latency (14.73 versus 14.66 ms/frame). Its recall advantage over tiling was 1.12 percentage points (95% paired temporal-block interval −0.19 to +2.56). On a separate UAVDT-M video, latency-matched full-frame 1056 led tiling by 5.82 points near 2 false positives per frame. In a controlled SAHI ablation using identical pre-merge predictions, AP50–95 ranged from 4.76% to 20.87% across four merge configurations. The measured ranking depends on the full-frame baseline, the operating point, and the merge configuration.
+
+Keywords UAVDT, aerial vehicle detection, altitude shift, tiled inference, SAHI, latency, temporal bootstrap
+
+1. Introduction
+---------------
+
+Increasing altitude can reduce vehicles to a small footprint in the image. A detector trained on low-altitude data may consequently miss high-altitude vehicles even when the evaluation is restricted to a narrow range of target sizes. UAVDT provides aerial video and attributes such as flying altitude, camera view, and occlusion [1]. Its consecutive frames allow operating-point comparisons over video, where repeated observations of the same scene also create temporal dependence.
+
+Tiled inference preserves more pixels per object by processing overlapping crops. It also incurs additional detector passes and duplicate suppression. Increasing full-frame input resolution can serve a similar purpose while preserving whole-image context. A comparison with a cheaper full-frame baseline can therefore overstate the benefit of tiling at a fixed time budget. For a detector threshold selected to limit false alarms, average precision alone also leaves the achieved recall at the intended operating point unspecified.
+
+We study these trade-offs with one source-trained detector. Our contributions are an inference-only comparison at similar measured latency and false-positive rates, a paired temporal analysis of the recall difference within each video, and a controlled factorial analysis of the SAHI merge algorithm and overlap measure. We also report an altitude-stratified failure analysis and a separate within-dataset sequence check.
+
+2. Related Work
+---------------
+
+UAVDT was introduced to evaluate aerial detection and tracking under variation in altitude, viewpoint, density, and camera motion [1]. Akyon et al. introduced SAHI as a detector-agnostic slicing pipeline, distinguishing inference-only slicing from slice-aided fine-tuning and evaluating aerial detection on VisDrone and xView [2]. These results motivate explicit controls over detector weights when evaluating the contribution of inference alone.
+
+Becker et al. examine the role of scale in slicing and compare stronger full-frame baselines and dense fusion on VisDrone and DOTA [3]. Their main higher-resolution full-frame configurations are trained and evaluated at the corresponding resolutions. Their study also reports timing controls and paired intervals. QASHI evaluates hybrid inference with fixed detector checkpoints and measures processing time through coordinate remapping and fusion [4]. Ahmed and Pizarro study altitude-aware dynamic tiling in maritime aerial imagery [5]. In our experiment, resolution changes only at inference, and the main outcome is size-specific video recall at achieved false-positive rates after choosing a full-frame size by measured latency.
+
+3. Methods
+----------
+
+Dataset and checkpoint
+----------------------
+
+We used UAVDT-M for single-class vehicle detection under low-to-high altitude transfer. The source training set consisted of 7,366 frames from nine low-altitude sequences. The 291 frames of M0202 formed the source validation set for checkpoint selection. We initialized YOLO26n [6] from pretrained weights and trained for 20 epochs at input size 640 with seed 42, global batch size 16, and automatic mixed precision on two NVIDIA Tesla T4 GPUs. The inference comparisons used the same source-validation-selected YOLO26n checkpoint.
+
+The project evaluation split contained 16,592 frames, comprising 6,987 low-, 7,925 medium-, and 1,680 high-altitude frames. The main inference comparison used the high-altitude videos M0601 (372 frames) and M0701 (1,308 frames). We also evaluated a separate 352-frame high-altitude sequence, M0501. Its frames were outside the training and validation manifests for the evaluated checkpoint. We report M0501 separately as a within-dataset evaluation.
+
+Inference configurations and latency measurement
+------------------------------------------------
+
+Full-frame inference processed each frame in one detector pass at the specified input size. Fixed tiled inference split each 1024 × 540 frame into two full-height, 640-pixel-wide crops anchored at the left and right edges. The crops overlapped by 256 pixels. We mapped their predictions back to the original frame and applied cross-tile non-maximum suppression at IoU 0.50. The direct detector used rectangular resizing, a confidence floor of 0.001, and NMS IoU 0.70. We retained at most 300 scored detections per frame. The detector processed up to eight inputs per batch, corresponding to eight full frames or four frames split into two tiles each.
+
+We selected full-frame input sizes using latency alone on 128 evenly spaced frames from M0202 before scoring the target videos. The candidate sizes for the official high-altitude comparison were 960, 1024, 1088, 1152, 1216, and 1280. The M0501 comparison used 960, 1024, 1056, 1088, 1120, and 1152. For each comparison, we chose the size whose median latency was closest to that of tiled 640, with ties resolved in favor of the smaller candidate. This procedure selected 1152 for M0601/M0701 and 1056 for M0501.
+
+The timing comparisons used one Tesla T4. We timed the processing of decoded frames through final detections, including cropping, detector preprocessing and inference, coordinate remapping, and cross-tile merging where applicable. GPU synchronization bounded the timing interval. We report the median of three repeat-level mean latencies per frame and show the observed range across repeats. A configuration met the latency criterion when the absolute difference, relative to tiled 640, was within 5%.
+
+Detection scoring and operating points
+--------------------------------------
+
+Object size was defined as the square root of the ground-truth bounding-box area in original-image pixels. Our primary recall metric focused on boxes with sizes from 16 to less than 24 px. We sorted predictions by confidence and matched each to the available ground-truth box with the highest IoU, requiring IoU of at least 0.50. Each ground-truth box could be matched once. We divided matched vehicles in the target size band by all ground-truth vehicles in that band. Unmatched predictions counted toward false positives per frame across all vehicle sizes.
+
+We swept confidence thresholds from 0.001 to 1.000 in increments of 0.001 and evaluated 17 false-positive ceilings from 2 to 10 FP/frame in half-step increments. For each configuration and ceiling, we used the highest recall available under the ceiling and recorded the achieved FP/frame. The pooled and per-sequence sweeps selected their thresholds separately. The primary official comparison used the operating point near 10 FP/frame, and the M0501 bootstrap comparison used the operating point near 2 FP/frame. AP50–95 was computed over ten matching IoU thresholds from 0.50 through 0.95. We use AP comparisons within the same scoring protocol.
+
+Paired temporal-block bootstrap
+-------------------------------
+
+We estimated uncertainty in the full-frame minus tiled recall difference by resampling contiguous frame blocks within each video, following the moving-block bootstrap principle [7]. Each sampled block used the same frame indices for both modes, and each confidence threshold was held fixed. For the pooled result, we resampled each sequence separately and then summed matches and ground-truth counts across the two sequences before computing recall. We used 2,000 replicates at each block length and report the 2.5th and 97.5th percentiles of the paired differences. The primary block length was 32 frames, with 16 and 64 frames used to assess sensitivity.
+
+Controlled SAHI merge ablation
+------------------------------
+
+The SAHI comparison used 512 × 512 slices with 20% overlap and an additional full-image pass. To isolate merging, we cached the pre-merge predictions and applied a 2 × 2 comparison of GREEDYNMM and NMS with either intersection over smaller area (IoS) or intersection over union (IoU). All four settings used overlap threshold 0.50 and the same pre-merge predictions. We evaluated AP50–95 with a 300-detection cap and repeated the scoring with a cap of 600.
+
+4. Results
+----------
+
+Recall under false-positive and latency budgets
+-----------------------------------------------
+
+Across the 1,680 high-altitude frames from M0601 and M0701, fixed tiled inference at 640 produced higher pooled recall than full-frame inference at 960 at all 17 false-positive ceilings evaluated. Recall was measured for vehicles with square-root bounding-box area from 16 to less than 24 pixels, using a matching IoU of 0.50. At the ceiling of 10 false positives per frame (FP/frame), tiled inference recovered 25.82% of these vehicles versus 21.42% for full-frame 960, a difference of 4.41 percentage points (pp) calculated from unrounded values. The achieved false-positive rates were 9.983 and 9.971 FP/frame, respectively. Tiling took 14.66 ms/frame, compared with 11.60 ms/frame for full-frame 960 (Table 1 and Figures 1–2).
+
+With the same YOLO26n checkpoint, full-frame inference at 1152 took 14.73 ms/frame, within 0.49% of tiled 640 on these two videos. It yielded higher pooled recall point estimates at all 17 false-positive ceilings. Near 10 FP/frame, full-frame 1152 reached 26.95% recall at 9.992 FP/frame, giving a gain of 1.12 pp over tiling. The 95% paired temporal-block interval for this difference was −0.19 to +2.56 pp using 32-frame blocks. It excluded zero with 16-frame blocks and included zero with both 32- and 64-frame blocks. The pooled estimates therefore show a reversal in the observed ranking, with uncertainty about the magnitude and direction of the difference at the primary operating point (Figure 3).
+
+Table 1. Small-vehicle recall, achieved false positives, and end-to-end latency at selected operating points. Latency is the median of three repeated timings within each evaluation. Confidence thresholds were selected from the evaluation sweeps.
+
+| Evaluation | Inference configuration | Recall (%) | Achieved FP/frame | Median latency (ms/frame) |
+|---|---|---:|---:|---:|
+| M0601 + M0701, ceiling 10 FP/frame | Full-frame 960 | 21.42 | 9.971 | 11.60 |
+| M0601 + M0701, ceiling 10 FP/frame | Fixed tiled 640 | 25.82 | 9.983 | 14.66 |
+| M0601 + M0701, ceiling 10 FP/frame | Full-frame 1152 | 26.95 | 9.992 | 14.73 |
+| M0501, ceiling 2 FP/frame | Full-frame 960 | 71.96 | 1.960 | 12.63 |
+| M0501, ceiling 2 FP/frame | Fixed tiled 640 | 70.06 | 1.991 | 15.45 |
+| M0501, ceiling 2 FP/frame | Full-frame 1056 | 75.88 | 1.960 | 15.03 |
+
+At operating points selected separately for each sequence near 10 FP/frame, full-frame 1152 gained 2.39 pp over tiling on M0601 (95% interval 0.56 to 4.34 pp) and 2.39 pp on M0701 (0.99 to 3.87 pp). The per-sequence estimates use different confidence thresholds from the pooled estimate. The bootstrap intervals quantify temporal sampling uncertainty within the evaluated videos, conditional on the selected thresholds.
+
+M0501 provided an additional within-dataset evaluation on 352 frames held out from training and checkpoint selection. Timing on M0202 selected the full-frame size of 1056 for this comparison. Near 2 FP/frame, full-frame 1056 recovered 75.88% of the target-size vehicles and fixed tiled 640 recovered 70.06%, a difference of 5.82 pp (95% interval 3.41 to 9.18 pp). Their achieved false-positive rates were 1.960 and 1.991 FP/frame, respectively. Full-frame 1056 ran at 15.03 ms/frame versus 15.45 ms/frame for tiling, a gap of 2.68%. This comparison uses a lower false-positive ceiling than the official pooled comparison.
+
+Figure 1. Small-vehicle recall versus achieved false positives per frame for the official pooled high-altitude subset and M0501. Each point is selected under a ceiling from 2 to 10 FP/frame. Duplicate operating points are collapsed.
+Figure file: ../paper_figures/figures_all/fig01_recall_vs_fp.png
+
+Figure 2. End-to-end latency from the dedicated latency-matching runs. Bars show repeat medians, points show the three repeats, and whiskers span their range. M0501 uses full-frame 1056.
+Figure file: ../paper_figures/figures_all/fig02_latency.png
+
+Figure 3. Full-frame minus tiled recall at the reported operating points. Intervals are 95% paired temporal-block intervals from 2,000 replicates with 32-frame blocks. The pooled and per-video thresholds were selected separately.
+Figure file: ../paper_figures/figures_all/fig03_paired_recall.png
+
+Effect of the SAHI merge configuration
+--------------------------------------
+
+To isolate post-processing effects, we applied four merge settings to identical pre-merge detections from the 1,680 official high-altitude frames. At overlap threshold 0.50 and a cap of 300 detections per frame, GREEDYNMM with intersection over smaller area (IoS) gave 4.76% AP50–95. Keeping GREEDYNMM and switching to intersection over union (IoU) increased AP50–95 to 20.24%. Keeping IoS and switching to non-maximum suppression (NMS) yielded 20.51%. NMS with IoU reached 20.87% (Table 2). Either individual change recovered most of the difference between GREEDYNMM/IoS and NMS/IoU. Increasing the cap to 600 changed AP50–95 by less than 0.12 pp in each setting.
+
+Table 2. Controlled SAHI merge ablation on the pooled high-altitude split. Each cell reports AP50–95 (%) at a 300-detection cap.
+
+| Merge algorithm | IoS | IoU |
+|---|---:|---:|
+| GREEDYNMM | 4.76 | 20.24 |
+| NMS | 20.51 | 20.87 |
+
+In the separate SAHI timing comparison on these frames, the NMS/IoU configuration achieved 20.87% AP50–95 at 87.99 ms/frame, versus 20.26% at 16.03 ms/frame for full-frame 1152. The SAHI configuration gained 0.61 pp in AP50–95 and took about 5.49 times as long.
+
+Figure 4. AP50 and AP50–95 for the controlled SAHI merge comparison. Bars show cap 300. Triangles denote the cap-600 values with a 0.9-point display offset for visibility. All configurations share the pre-merge candidates and use a 0.50 overlap threshold.
+Figure file: ../paper_figures/figures_all/fig05_sahi_merge.png
+
+Figure 5. Accuracy versus median latency in the separate SAHI merge-comparison run on M0601 and M0701. The dashed line traces nondominated points. The log latency axis uses timings from this run only.
+Figure file: ../paper_figures/figures_all/fig11_sahi_pareto.png
+
+Baseline failure analysis
+-------------------------
+
+At confidence 0.25, full-frame YOLO26n at 640 recovered 77.52% of 16 to less than 24 px vehicles at low altitude, 69.15% at medium altitude, and 5.94% at high altitude. The corresponding ground-truth counts were 17,699, 41,708, and 72,947. Lowering the threshold to 0.001 increased high-altitude recall to 25.29%, while false positives rose from 6.32 to 189.85 per frame. Among the 54,496 vehicles in this size band that remained unmatched, 42,810 (78.56%) had no retained prediction with IoU of at least 0.30. This breakdown is conditional on the saved predictions and their detection cap.
+
+Figure 6. YOLO26n recall by altitude and square-root box area at confidence 0.25 and matching IoU 0.50. Wilson intervals are descriptive box-level intervals that ignore clustering. Hatched bars denote fewer than 30 boxes.
+Figure file: ../paper_figures/figures_all/fig04_size_by_altitude.png
+
+Figure 7. Recall for the 16 to less than 24 px band as confidence changes from 0.25 to 0.001. Achieved false positives per frame are on a logarithmic axis.
+Figure file: ../paper_figures/figures_all/fig07_confidence_sweep.png
+
+Figure 8. Fate of ground-truth vehicles in the target size band at the two confidence thresholds. Remaining misses are grouped by the best overlap with retained predictions at confidence 0.001.
+Figure file: ../paper_figures/figures_all/fig08_miss_breakdown.png
+
+The exploratory zoom-out run reduced high-altitude AP50–95 from 11.61% to 7.24% under the training evaluation protocol. The result describes the tested 0.70× recipe at seed 42.
+
+5. Discussion
+-------------
+
+The official high-altitude curves show that tiling's observed advantage depends on the full-frame baseline. Tiling consistently led full-frame 960 in the pooled comparison, while raising full-frame resolution to 1152 yielded slightly higher pooled recall at similar latency. The 32-frame interval includes zero, so the pooled estimate leaves uncertainty about the direction of the advantage at the chosen operating point. At low FP ceilings the individual videos can rank the cheaper baseline differently. On M0601, full-frame 960 exceeded tiled 640 at ceilings of 2 and 2.5 FP/frame.
+
+The difference between the official videos and M0501 also illustrates the limits of pooling scenes. The median frame contained 30 labeled vehicles on M0601, 73 on M0701, and 13 on M0501. Among vehicles in the target size band, 89.9%, 86.6%, and 32.1%, respectively, had another vehicle center within 32 px. These descriptive differences motivate reporting per-sequence curves, without assigning the ranking to crowding alone.
+
+The SAHI ablation shows that the choice of overlap measure and merger can substantially change the outcome even with identical candidates. The poor GREEDYNMM/IoS outcome persisted at both detection caps. The experiment isolates configuration sensitivity on the retained candidate set, while the exact failure mechanism would require analysis of which boxes were merged in individual frames.
+
+6. Limitations
+--------------
+
+The official high-altitude evidence comes from two videos in one benchmark. M0501 adds a third video from the same dataset. Altitude co-varies with scene composition and crowding, so the observed differences describe this source-to-target split and cannot isolate an effect of altitude alone. The paired intervals characterize temporal variation within the evaluated videos. Generalization across videos, datasets, checkpoints, or training seeds remains unmeasured.
+
+Confidence thresholds were selected from sweeps on the evaluation frames, including the M0501 operating point. The curves describe the trade-off observed on those frames. Deployment at a target false-positive rate would require threshold calibration on separate data. The intervals are conditional on the observed thresholds, and the pooled interval crosses zero at the primary 32-frame block length.
+
+Latency matching applies to the stated high-altitude subsets and the tested hardware, batch settings, and implementation. The 5.37% gap in the single-pass timing comparison across the full official test set exceeded the 5% tolerance. The timing also starts from decoded images, so capture and decoding costs are outside the measurement.
+
+The SAHI ablation characterizes the tested overlap threshold and candidate set. The prediction cap also bounds the localization diagnostic, which measures the overlap of retained candidates. The zoom-out augmentation was evaluated at one seed and remains exploratory.
+
+7. Conclusion
+-------------
+
+In this UAVDT-M altitude-transfer evaluation, the measured value of fixed tiling changed when the full-frame baseline received a comparable latency budget. The pooled full-frame advantage was modest and temporally uncertain at the primary operating point. An additional sequence showed a larger advantage at a lower false-positive ceiling. The controlled SAHI comparison also demonstrated substantial sensitivity to the merge configuration. Reporting measured latency, achieved false positives, size-specific recall, and sequence-level uncertainty makes these inference comparisons interpretable.
+
+Reproducibility
+---------------
+
+The project records the split manifests, training settings, checkpoint identity, timing repeats, scoring configurations, and paired per-frame counts. The paper figures are derived from the archived experiment outputs. The evaluated YOLO26n checkpoint SHA-256 is f6b786c81cbbdeb2358a347d844186ef7b8c3a43075176e5fc572820ce3dc6b7.
+
+References
+----------
+
+[1] Du, D., Qi, Y., Yu, H., Yang, Y., Duan, K., Li, G., Zhang, W., Huang, Q., and Tian, Q. The Unmanned Aerial Vehicle Benchmark: Object Detection and Tracking. ECCV, 2018. https://doi.org/10.1007/978-3-030-01249-6_23
+
+[2] Akyon, F. C., Altinuc, S. O., and Temizel, A. Slicing Aided Hyper Inference and Fine-Tuning for Small Object Detection. IEEE ICIP, 2022. https://doi.org/10.1109/ICIP46576.2022.9897990
+
+[3] Becker, S., Bayer, J., Münch, D., and Hübner, W. When Does Sliced Inference Pay Off? Resolution, Tiling and Dense Fusion for Small Object Detection. arXiv preprint 2611.12657, 2026. https://arxiv.org/abs/2611.12657
+
+[4] Tang, P., et al. QASHI: Quality-Aware Scale-Protected Hybrid Inference for Small-Object Detection in Optical and SAR Remote Sensing Imagery. Remote Sensing, 18(20), 3587, 2026. https://doi.org/10.3390/rs18203587
+
+[5] Ahmed, S., and Pizarro, O. Maritime Small Object Detection from UAVs Using Deep Learning with Altitude-Aware Dynamic Tiling. IEEE OCEANS, 2025. https://doi.org/10.1109/OCEANS58557.2025.11104659
+
+[6] Ultralytics. Ultralytics YOLO26. Model documentation. https://docs.ultralytics.com/models/yolo26/
+
+[7] Künsch, H. R. The Jackknife and the Bootstrap for General Stationary Observations. The Annals of Statistics, 17(3), 1217–1241, 1989. https://doi.org/10.1214/aos/1176347265
+
+Appendix. Additional diagnostics
+--------------------------------
+
+Figures 9–12 report block-length sensitivity, sequence-specific curves, scene composition, and the exploratory augmentation comparison.
+
+Figure 9. Sensitivity of the paired recall intervals to blocks of 16, 32, and 64 frames. The 32-frame interval is primary.
+Figure file: ../paper_figures/figures_all/fig09_block_length.png
+
+Figure 10. Recall versus achieved false positives shown separately for M0601 and M0701. Thresholds were selected independently by sequence.
+Figure file: ../paper_figures/figures_all/fig10_per_sequence.png
+
+Figure 11. Scene composition of M0501, M0601, and M0701. The upper panel shows size-bin shares. The lower panel shows median and 90th-percentile vehicles per frame.
+Figure file: ../paper_figures/figures_all/fig12_size_crowding.png
+
+Figure 12. AP by altitude for the source-only baseline and the 0.70× zoom-out recipe. Both runs use seed 42 and 20 training epochs.
+Figure file: ../paper_figures/figures_all/fig13_zoom_out.png
+
+PART B — FULL EXPERIMENT CHRONOLOGY FROM OBSERVATIONS.MD
+
+UAVDT-M experiment observations
+-------------------------------
+
+This record follows the completed experiments in order. AP and recall are percentages. Differences between percentages are reported in percentage points (pp). Small-object size is the square root of the ground-truth box area in original-image pixels. FP/frame counts false-positive vehicle detections across all vehicle sizes, even when recall is reported for a single size band.
+
+1. Source-only dataset and training baselines
+---------------------------------------------
+
+- Trained YOLO11n and YOLO26n on nine labeled low-altitude videos, with low-altitude video M0202 reserved for checkpoint selection. Both 20-epoch runs used seed 42, input size 640, global batch size 16, and two Tesla T4 GPUs.
+- The held-out test set has 6,987 low-, 7,925 medium-, and 1,680 high-altitude frames. The high-altitude split contains M0601 (372 frames) and M0701 (1,308 frames).
+- The original-label audit found that 41.99% of boxes in the ten-sequence source pool, which includes the validation sequence, and 94.49% of high-altitude test boxes were below 32² px² in area.
+- The three-epoch pilots established the altitude gap. High-altitude AP50–95 rose from 4.45% to 8.46% for YOLO11n and from 8.69% to 11.61% for YOLO26n between the pilot and the 20-epoch experiment. Both 20-epoch runs evaluated the checkpoint selected on source validation. Peak validation AP50–95 occurred at epoch 6 for YOLO11n and epoch 3 for YOLO26n.
+- Measured 20-epoch training time was 22 min 51 sec for YOLO11n and 26 min 20 sec for YOLO26n. Each model was run once at seed 42.
+
+| Test split | YOLO11n AP50 | YOLO11n AP50–95 | YOLO26n AP50 | YOLO26n AP50–95 |
+|---|---:|---:|---:|---:|
+| Low | 74.25 | 44.96 | 77.80 | 48.43 |
+| Medium | 58.64 | 27.13 | 60.95 | 28.07 |
+| High | 18.00 | 8.46 | 25.40 | 11.61 |
+| M0601 | 5.55 | 1.79 | 19.31 | 6.47 |
+| M0701 | 19.01 | 9.01 | 26.55 | 12.31 |
+
+Sources: YOLO11n 20-epoch archive (phase_1/yolo11n/yolo11n_source_20epoch_train_20261206_022642_437208_results.zip), YOLO26n 20-epoch archive (phase_1/yolo26n/yolo26n_source_20epoch_train_20261206_023025_999499_results.zip).
+
+2. Checkpoint reproduction, scene density, and detection cap
+------------------------------------------------------------
+
+- All ten AP evaluations reproduced the original reported precision. The archive includes prediction JSONs, metrics, split manifests, and three annotated previews. The notebook measured 13 min 34 sec through the start of packaging on one Tesla T4.
+- Median labeled vehicle counts per frame were 12 at low altitude, 17 at medium altitude, 30 on M0601, and 73 on M0701. High-altitude frames were generally denser, but M0601 had lower AP than the denser M0701 for both models. Labeled count alone does not explain the sequence difference.
+- At confidence ≥0.25 and matching IoU ≥0.50, YOLO26n recall for boxes below 32² px² fell from 70.2% at low altitude to 12.9% at high altitude. For boxes between 32² and 96² px², recall was 86.4% and 86.7%, respectively.
+- Among small boxes in frames with 20–49 vehicles, YOLO26n recall was 39.8% at medium altitude and 23.0% at high altitude. Within that broad size bin, residual differences in object sizes and scenes remain possible.
+- YOLO26n had more than 300 saved predictions on 491 high-altitude frames, all from M0701. Comparing the top 300 with up to 600 predictions from the same pass produced zero additional recall at confidence 0.25. This finding applies to that operating point and cap check.
+
+Source: checkpoint analysis archive (phase_1/check_point/results.zip).
+
+3. Finer vehicle-size analysis
+------------------------------
+
+| Size | YOLO11n low | YOLO11n medium | YOLO11n high | YOLO26n low | YOLO26n medium | YOLO26n high |
+|---|---:|---:|---:|---:|---:|---:|
+| 8–<16 px | 37.2 | 27.1 | 0.2 | 34.0 | 18.8 | 1.6 |
+| 16–<24 px | 77.0 | 56.3 | 2.9 | 77.5 | 69.1 | 5.9 |
+| 24–<32 px | 73.9 | 65.9 | 45.8 | 79.9 | 74.9 | 62.4 |
+
+- The <8 px group had only seven vehicles, all at medium altitude.
+- The largest low-to-high drop among these bands was 16–<24 px for both models. For YOLO26n it was 71.6 pp. This became the focus of later operating-point comparisons.
+- Within the 20–49 vehicles/frame group and the 16–<24 px size band, YOLO26n recall was 84.5%, 64.5%, and 4.8% at low, medium, and high altitude. M0601 contributed 3,677 of 3,750 high-altitude objects in that group. The matched-density result mostly describes that sequence.
+- Re-scoring the saved predictions reproduced the checkpoint totals to within one matched vehicle per checked pooled group.
+
+Sources: size analysis CSV (phase_1/check_point/fine_size_recall.csv), size analysis plot (phase_1/check_point/fine_size_recall.png).
+
+4. Confidence and localization analysis
+---------------------------------------
+
+| High-altitude subset | Vehicles, 16–<24 px | Recall at 0.25 | Recall at 0.001 |
+|---|---:|---:|---:|
+| M0601 | 3,926 | 3.46 | 29.70 |
+| M0701 | 69,021 | 6.08 | 25.04 |
+| Combined | 72,947 | 5.94 | 25.29 |
+
+- Lowering the confidence threshold from 0.25 to 0.001 raised pooled recall by 19.35 pp and raised false positives from 6.32 to 189.85 per frame. All-vehicle precision fell from 62.47% to 10.41%.
+- Of 54,496 remaining misses, 42,810 had best saved overlap below IoU 0.30, 11,662 had IoU 0.30–<0.50, and 24 had a candidate at IoU ≥0.50 that remained unmatched under one-to-one matching.
+- The breakdown uses the top 300 saved detections per frame. It describes these retained predictions and does not establish why a candidate was absent.
+
+Sources: confidence sweep CSV (phase_1/check_point/yolo26n_confidence_sweep.csv), miss breakdown CSV (phase_1/check_point/yolo26n_miss_breakdown.csv), confidence sweep plot (phase_1/check_point/yolo26n_confidence_sweep.png).
+
+5. Full-frame resolution comparison
+-----------------------------------
+
+- With the same YOLO26n checkpoint and the Ultralytics validator, going from 640 to 960 raised AP50–95 from 48.43% to 52.74% at low altitude, 28.07% to 36.20% at medium altitude, and 11.61% to 19.38% at high altitude.
+- High-altitude AP50–95 also improved on both sequences, from 6.47% to 13.06% on M0601 and from 12.31% to 20.00% on M0701.
+- At the 10 FP/frame ceiling, pooled high-altitude 16–<24 px recall improved from 7.35% to 19.70%. The actual rates were 8.05 and 8.80 FP/frame, respectively, with the original coarse threshold grid.
+- Mean prediction time increased from 10.12 to 12.79 ms/frame on one Tesla T4 at batch size eight, about 26%.
+
+Source: full-frame resolution comparison archive (phase_1/yolo26n/960x640/results.zip).
+
+6. Targeted scale augmentation
+------------------------------
+
+- Ran 20 epochs at 640 using seed 42. A fixed 0.70× zoom-out replaced 1,668 of 7,366 source-training frames (22.6%). Candidate frames were chosen using source labels. Training took 27 min 18 sec on two Tesla T4s.
+- High-altitude AP50–95 fell from 11.61% to 7.24%. It fell from 6.47% to 1.90% on M0601 and from 12.31% to 7.74% on M0701. Low-altitude AP50–95 also fell from 48.43% to 44.94%.
+- At a ceiling of 10 FP/frame, pooled recall for 16–<24 px vehicles fell from 7.35% to 2.11%. Both high-altitude sequences regressed.
+- This is a negative result for one recipe and one seed. The intervention jointly changed apparent vehicle scale, resampling, and padding.
+
+Source: targeted augmentation archive (phase_1/target-aug-640/results.zip).
+
+7. Fixed tiled inference
+------------------------
+
+- Tested two overlapping, full-height crops per 1024 × 540 frame. Each crop was 640 pixels wide, with 256 pixels of overlap. Boxes were mapped back to the frame, merged with NMS at IoU 0.50, and capped at 300 detections.
+- Under the shared scorer, high-altitude AP50–95 was 10.19%, 17.54%, and 18.67% for full 640, full 960, and tiled 640, respectively. Tiling led full 960 on M0601 (13.10% vs. 12.02%) and M0701 (19.21% vs. 18.09%).
+- In the coarse sweep, tiled 640 led full 960 by 5.66 pp of recall at the 10 FP/frame ceiling, but the actual rates differed (9.74 vs. 8.80). Full 960 was slightly ahead at the 5 FP/frame ceiling. These results motivated the finer sweep.
+- Mean end-to-end time was 10.52, 12.95, and 14.69 ms/frame, respectively. Use shared-scorer AP for within-run comparisons. Earlier AP used the Ultralytics validator.
+
+Source: fixed tiled inference archive (phase_1/tiled/results.zip).
+
+8. Fine confidence sweep
+------------------------
+
+The sweep evaluated 1,000 confidence thresholds from 0.001 to 1.000 and 17 FP/frame ceilings from 2 to 10 in half-step increments. AP matched the fixed-tile run. The table focuses on high-altitude recall for 16–<24 px vehicles.
+
+| FP/frame ceiling | Full 640 recall | Full 960 recall | Tiled 640 recall | Actual FP/frame, full 960 | Actual FP/frame, tiled 640 | Tiled gain over full 960 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 1.46 | 4.74 | 5.19 | 1.995 | 1.979 | +0.45 pp |
+| 5 | 4.75 | 13.02 | 14.09 | 4.983 | 4.988 | +1.06 pp |
+| 8 | 7.30 | 18.52 | 21.53 | 7.998 | 7.988 | +3.00 pp |
+| 10 | 8.65 | 21.42 | 25.82 | 9.971 | 9.983 | +4.41 pp |
+
+- Tiled 640 led full 960 at all 17 pooled operating points. Both achieved FP rates were within 0.10 FP/frame of one another at every pooled comparison.
+- At the ceiling of 10, tiling gained 4.94 pp on M0601 and 3.39 pp on M0701. At the ceiling of 2, M0601 favored full 960 by 1.32 pp. The pooled and per-sequence curves select operating points separately. These thresholds describe test-set behavior and are not deployment calibration.
+- Mean end-to-end time across all test frames was 9.65 ms/frame for full 640, 12.78 for full 960, and 14.15 for tiled 640. Tiling was about 10.7% slower than full 960 in this run.
+
+Source: fine confidence sweep archive (phase_1/finer_sweep/results.zip).
+
+9. Latency-matched full-frame baseline
+--------------------------------------
+
+- Timing on source-validation video M0202 selected full-frame 1152 before test scoring. On the official high-altitude subset, three timing repeats gave median end-to-end times of 14.73 ms/frame for full-frame 1152 and 14.66 for tiled 640, a 0.49% gap.
+- Full-frame 1152 led tiled 640 at all 17 false-positive ceilings, both pooled and on each official high-altitude video. At approximately 10 FP/frame, recall for 16–<24 px vehicles was 26.95% versus 25.82%. AP50–95 was 20.26% versus 18.67%.
+- Across all test frames, the single-pass timing gap was 5.37% (15.85 vs. 15.04 ms/frame), above the predefined 5% tolerance. The near-equal-latency result applies to the high-altitude subset.
+
+Source: latency comparison archive (phase_1/latency_check/results.zip).
+
+10. Standard SAHI baseline and diagnostic
+-----------------------------------------
+
+- SAHI 0.14.2 used 512 × 512 slices with 20% overlap, a full-image pass, and GREEDYNMM/IoS at 0.50. It reached 4.76% high-altitude AP50–95 and 3.54% recall for 16–<24 px vehicles at ≤10 FP/frame. Median high-altitude processing time was 116.27 ms/frame over three repeats, versus 16.28 for full-frame 1152 in that run.
+- On 160 diagnostic frames, the full-image adapter had different detection counts from direct YOLO26n on every frame. On the 128 high-altitude diagnostic frames, however, full-image AP50–95 was similar (9.71% vs. 9.55%).
+- On those same 128 frames and identical pre-merge candidates, replacing GREEDYNMM/IoS with NMS/IoU raised AP50–95 from 4.76% to 20.18% and recall near 10 FP/frame from 5.28% to 28.94%. The selected combination changed both the algorithm and the overlap metric.
+
+Sources: SAHI baseline archive (phase_1/sahi/results.zip), SAHI diagnostic archive (phase_1/sahi/diag/results.zip).
+
+11. Full-test SAHI merge comparison
+-----------------------------------
+
+- The NMS/IoU gain held on the original full test split. On high-altitude frames it raised AP50–95 from 4.76% to 20.87% and recall at ≤10 FP/frame from 3.54% to 26.87%. Median latency fell from 116.11 to 87.99 ms/frame.
+- Against full-frame 1152, SAHI NMS/IoU gained 0.61 pp AP50–95 and led at 15 of 17 pooled FP ceilings. At ≤10 FP/frame, full-frame 1152 had slightly higher recall (26.95% vs. 26.87%) and took 16.03 ms/frame, making SAHI 5.49× slower in that run.
+- The diagnostic sample used to choose NMS/IoU came from the same official test split. This run extends the sample comparison to the full split.
+
+Source: full-test merge comparison archive (phase_1/sahi/merge_comp/results.zip).
+
+12. Controlled 2×2 merge ablation
+---------------------------------
+
+All four settings used identical cached pre-merge candidates from the 1,680 official high-altitude frames.
+
+| Algorithm | Overlap metric | AP50–95, cap 300 | AP50–95, cap 600 |
+|---|---|---:|---:|
+| GREEDYNMM | IoS | 4.76% | 4.76% |
+| GREEDYNMM | IoU | 20.24% | 20.35% |
+| NMS | IoS | 20.51% | 20.51% |
+| NMS | IoU | 20.87% | 20.99% |
+
+- Changing either component of GREEDYNMM/IoS recovered most of the AP loss. This indicates an interaction at the tested threshold of 0.50. Increasing the cap to 600 left the result intact.
+- The preferred merger varied by sequence. GREEDYNMM/IoU had the highest AP50–95 on M0601 (17.43%). NMS/IoU led on M0701 (21.55%) and on the pooled subset (20.87% at cap 300).
+
+Source: 2×2 ablation archive (phase_1/phase_2/2x2_ablation/results.zip).
+
+13. M0501 held-out video check
+------------------------------
+
+M0501 has 352 frames and 4,583 annotated vehicles. It is a separate high-altitude video within UAVDT-M's original training partition and was assigned to the unlabeled adaptation pool in the project split. Interpret it as held out only if it was unused in training, adaptation, checkpoint selection, and tuning.
+
+| Mode | AP50–95 | 16–<24 px recall at ≤10 FP/frame | Actual FP/frame | Median ms/frame |
+|---|---:|---:|---:|---:|
+| Full-frame 960 | 20.92% | 80.12% | 9.35 | 11.93 |
+| Full-frame 1152 | 21.11% | 80.34% | 8.73 | 16.95 |
+| Fixed tiled 640 | 18.93% | 77.55% | 8.82 | 14.81 |
+| SAHI NMS/IoU | 20.62% | 80.43% | 9.81 | 76.27 |
+
+- Full-frame 960 led tiled 640 at all 17 shared ceilings and was 19.5% faster. Near 2 FP/frame, where rates closely matched, recall was 71.96% at 1.96 FP/frame versus 70.06% at 1.99 FP/frame. The tiled advantage observed over 960 on the official high-altitude split did not carry over to M0501.
+- Full-frame 1152 was 14.4% slower than tiled 640, outside the 5% tolerance. This run documents transfer of the fixed settings and provides a separate speed–accuracy result. The subsequent latency-matched M0501 comparison is reported in observation 14.
+- The within-benchmark evidence supports a sequence-dependent trade-off. Cross-dataset validation remains open.
+
+Source: M0501 results archive (phase_1/phase_2/results.zip).
+
+14. M0501 latency match and three-video crowding audit
+------------------------------------------------------
+
+- Timing on M0202 selected full-frame 1056 before M0501 scoring. On M0501, the median of three repeats was 15.03 ms/frame for full-frame 1056 and 15.45 for tiled 640. Full-frame 1056 was 2.68% faster, within the predefined 5% tolerance.
+- Full-frame 1056 reached 21.63% AP50–95 versus 18.93% for tiled 640. It led at all 17 shared FP ceilings. Eight comparisons were within 0.10 FP/frame. Near 2 FP/frame, recall for 16–<24 px vehicles was 75.88% at 1.96 FP/frame versus 70.06% at 1.99 FP/frame. At the ceiling of 10, recall was 81.47% versus 77.55%, with actual rates of 8.03 versus 8.82 FP/frame.
+- Median labeled vehicles per frame were 13 on M0501, 30 on M0601, and 73 on M0701. Among 16–<24 px vehicles, the shares with another vehicle center within 32 px were 32.1%, 89.9%, and 86.6%, respectively. Median object size was 17.32, 16.43, and 18.73 px, respectively.
+- The earlier 1152-versus-tiled latency mismatch on M0501 was resolved by selecting 1056 on separate timing data. The crowding audit establishes a sequence difference. It does not isolate the cause of the accuracy ranking.
+
+Source: M0501 latency and crowding archive (phase_1/phase_2/510/results.zip).
+
+
+PART C — EXACT EXPORTED RESULT TABLES (CSV TEXT)
+
+All recorded pooled and M0501 false-positive ceilings
+01a_recall_vs_false_positives.csv
+subset,mode,fp_budget,actual_fp_per_frame,recall_16_to_lt24_pct,confidence
+high,full_960,2.0,1.9952380952380953,4.741798840253883,0.596
+high,tiled_640,2.0,1.9791666666666667,5.188698644221147,0.702
+high,full_1152,2.0,1.9863095238095239,6.141445158813934,0.645
+high,full_960,2.5,2.4952380952380953,6.3210275953774655,0.557
+high,tiled_640,2.5,2.4857142857142858,7.058549357752889,0.679
+high,full_1152,2.5,2.4976190476190476,8.229262341151795,0.613
+high,full_960,3.0,2.9994047619047617,7.8125214196608495,0.52
+high,tiled_640,3.0,2.986904761904762,8.641890687759606,0.658
+high,full_1152,3.0,2.9851190476190474,9.888000877349308,0.588
+high,full_960,3.5,3.4892857142857143,9.144995681796372,0.489
+high,tiled_640,3.5,3.481547619047619,10.233457167532592,0.635
+high,full_1152,3.5,3.4994047619047617,11.564560571373738,0.561
+high,full_960,4.0,3.9982142857142855,10.559721441594583,0.456
+high,tiled_640,4.0,3.986904761904762,11.593348595555677,0.614
+high,full_1152,4.0,4.0,13.043716671007719,0.536
+high,full_960,4.5,4.495238095238095,11.81679849753931,0.427
+high,tiled_640,4.5,4.480357142857143,12.83945878514538,0.593
+high,full_1152,4.5,4.4869047619047615,14.383045224615131,0.513
+high,full_960,5.0,4.982738095238095,13.024524654886424,0.399
+high,tiled_640,5.0,4.9875,14.08693983302946,0.571
+high,full_1152,5.0,4.997619047619048,15.84986359959971,0.488
+high,full_960,5.5,5.484523809523809,14.055410092258763,0.374
+high,tiled_640,5.5,5.482738095238095,15.282328265727172,0.549
+high,full_1152,5.5,5.493452380952381,17.16314584561394,0.464
+high,full_960,6.0,5.985714285714286,15.084924671336724,0.351
+high,tiled_640,6.0,5.996428571428571,16.609319094685183,0.525
+high,full_1152,6.0,5.994642857142857,18.348938270251004,0.442
+high,full_960,6.5,6.499404761904762,16.056863202050803,0.33
+high,tiled_640,6.5,6.497023809523809,17.889700741634336,0.501
+high,full_1152,6.5,6.489880952380952,19.55666442759812,0.419
+high,full_960,7.0,7.0,16.905424486270853,0.31
+high,tiled_640,7.0,6.9875,19.138552647812794,0.477
+high,full_1152,7.0,6.989285714285714,20.720523119525133,0.397
+high,full_960,7.5,7.494047619047619,17.714230879953938,0.292
+high,tiled_640,7.5,7.4869047619047615,20.377808545930606,0.452
+high,full_1152,7.5,7.498214285714286,21.888494386335285,0.376
+high,full_960,8.0,7.997619047619048,18.523037273637023,0.275
+high,tiled_640,8.0,7.988095238095238,21.525216938325084,0.429
+high,full_1152,8.0,8.0,23.022194195785982,0.355
+high,full_960,8.5,8.495833333333334,19.246850453068667,0.259
+high,tiled_640,8.5,8.483333333333333,22.626016148710708,0.406
+high,full_1152,8.5,8.491666666666667,23.957119552551852,0.337
+high,full_960,9.0,8.98154761904762,19.988484790327224,0.244
+high,tiled_640,9.0,8.995238095238095,23.773424541105186,0.384
+high,full_1152,9.0,8.977380952380953,24.968812973802898,0.319
+high,full_960,9.5,9.496428571428572,20.761648868356477,0.229
+high,tiled_640,9.5,9.491071428571429,24.83583971924822,0.361
+high,full_1152,9.5,9.498809523809523,25.927042921573197,0.301
+high,full_960,10.0,9.970833333333333,21.416919133069214,0.217
+high,tiled_640,10.0,9.982738095238096,25.82285769120046,0.34
+high,full_1152,10.0,9.992261904761905,26.94696149259051,0.283
+M0501,full_960,2.0,1.9602272727272727,71.95671776375113,0.026
+M0501,tiled_640,2.0,1.9914772727272727,70.06311992786294,0.038
+M0501,full_1056,2.0,1.9602272727272727,75.87917042380523,0.024
+M0501,full_960,2.5,2.4943181818181817,73.08385933273219,0.019
+M0501,tiled_640,2.5,2.477272727272727,72.00180342651036,0.026
+M0501,full_1056,2.5,2.4630681818181817,76.91614066726781,0.018
+M0501,full_960,3.0,2.875,74.03065825067628,0.016
+M0501,tiled_640,3.0,2.991477272727273,73.17403065825067,0.019
+M0501,full_1056,3.0,2.914772727272727,77.41208295761948,0.015
+M0501,full_960,3.5,3.375,74.84220018034264,0.013
+M0501,tiled_640,3.5,3.372159090909091,73.76014427412083,0.016
+M0501,full_1056,3.5,3.2954545454545454,77.90802524797114,0.013
+M0501,full_960,4.0,3.8323863636363638,75.87917042380523,0.011
+M0501,tiled_640,4.0,3.852272727272727,74.48151487826871,0.013
+M0501,full_1056,4.0,3.883522727272727,78.58431018935978,0.011
+M0501,full_960,4.5,4.1647727272727275,76.42019837691615,0.01
+M0501,tiled_640,4.5,4.3125,74.97745716862038,0.011
+M0501,full_1056,4.5,4.2272727272727275,79.03516681695221,0.01
+M0501,full_960,5.0,4.5397727272727275,76.82596934174933,0.009
+M0501,tiled_640,5.0,4.934659090909091,75.29305680793507,0.009
+M0501,full_1056,5.0,4.6789772727272725,79.30568079350766,0.009
+M0501,full_960,5.5,5.005681818181818,77.27682596934174,0.008
+M0501,tiled_640,5.5,5.309659090909091,75.65374211000902,0.008
+M0501,full_1056,5.5,5.181818181818182,79.84670874661857,0.008
+M0501,full_960,6.0,5.590909090909091,77.8629395852119,0.007
+M0501,tiled_640,6.0,5.886363636363637,76.01442741208295,0.007
+M0501,full_1056,6.0,5.855113636363637,80.297565374211,0.007
+M0501,full_960,6.5,6.372159090909091,78.76465284039675,0.006
+M0501,tiled_640,6.5,5.886363636363637,76.01442741208295,0.007
+M0501,full_1056,6.5,5.855113636363637,80.297565374211,0.007
+M0501,full_960,7.0,6.372159090909091,78.76465284039675,0.006
+M0501,tiled_640,7.0,6.536931818181818,76.28494138863842,0.006
+M0501,full_1056,7.0,6.690340909090909,80.83859332732192,0.006
+M0501,full_960,7.5,6.372159090909091,78.76465284039675,0.006
+M0501,tiled_640,7.5,7.443181818181818,76.87105500450856,0.005
+M0501,full_1056,7.5,6.690340909090909,80.83859332732192,0.006
+M0501,full_960,8.0,7.596590909090909,79.17042380522993,0.005
+M0501,tiled_640,8.0,7.443181818181818,76.87105500450856,0.005
+M0501,full_1056,8.0,6.690340909090909,80.83859332732192,0.006
+M0501,full_960,8.5,7.596590909090909,79.17042380522993,0.005
+M0501,tiled_640,8.5,7.443181818181818,76.87105500450856,0.005
+M0501,full_1056,8.5,8.028409090909092,81.46979260595131,0.005
+M0501,full_960,9.0,7.596590909090909,79.17042380522993,0.005
+M0501,tiled_640,9.0,8.823863636363637,77.5473399458972,0.004
+M0501,full_1056,9.0,8.028409090909092,81.46979260595131,0.005
+M0501,full_960,9.5,9.349431818181818,80.11722272317402,0.004
+M0501,tiled_640,9.5,8.823863636363637,77.5473399458972,0.004
+M0501,full_1056,9.5,8.028409090909092,81.46979260595131,0.005
+M0501,full_960,10.0,9.349431818181818,80.11722272317402,0.004
+M0501,tiled_640,10.0,8.823863636363637,77.5473399458972,0.004
+M0501,full_1056,10.0,8.028409090909092,81.46979260595131,0.005
+
+Dedicated latency match: three repeats and summary
+01b_end_to_end_latency.csv
+subset,mode,frames,repeat_1_ms,repeat_2_ms,repeat_3_ms,median_ms_per_frame,min_ms_per_frame,max_ms_per_frame
+high,full_960,1680,11.611713833333344,11.503684105952331,11.600375952380931,11.600375952380931,11.503684105952331,11.611713833333344
+high,tiled_640,1680,14.572954382738127,14.659540217857085,14.728096191666667,14.659540217857085,14.572954382738127,14.728096191666667
+high,full_1152,1680,14.829873468452314,14.730708232142812,14.67723248035714,14.730708232142812,14.67723248035714,14.829873468452314
+M0501,full_960,352,13.69803834943184,12.632180985795541,12.434191224431759,12.632180985795541,12.434191224431759,13.69803834943184
+M0501,tiled_640,352,15.501046346590835,15.445322786931921,15.37939232102271,15.445322786931921,15.37939232102271,15.501046346590835
+M0501,full_1056,352,15.031403110795468,14.94618886647733,15.071619386363688,15.031403110795468,14.94618886647733,15.071619386363688
+
+Primary 32-frame bootstrap: thresholds, intervals, and actual FP rates
+02_paired_recall_intervals.csv
+scope,full_mode,frames,size_band_gt,full_threshold,tile_threshold,full_recall_pct,tiled_recall_pct,recall_delta_pp,full_fp_per_frame,tiled_fp_per_frame,block_frames,draws,valid_recall_draws,recall_ci_low_pp,recall_ci_high_pp,fp_delta_per_frame,fp_delta_ci_low,fp_delta_ci_high
+official_pooled,full_1152,1680,72947,0.283,0.34,26.94696149259051,25.82285769120046,1.1241038013900493,9.992261904761905,9.982738095238096,32,2000,2000,-0.18685825214202217,2.5624861367127783,0.00952380952380949,-0.6262053571428559,0.7815922619047609
+M0601,full_1152,372,3926,0.198,0.124,32.93428425878757,30.53998981151299,2.394294447274582,9.973118279569892,9.951612903225806,32,2000,2000,0.5601497330811853,4.344372916013749,0.021505376344086002,-1.2608198924731173,1.1613575268817191
+M0701,full_1152,1308,69021,0.309,0.406,25.440083452862172,23.045160168644326,2.394923284217846,9.9717125382263,9.984709480122325,32,2000,2000,0.9940052441050554,3.868137553608643,-0.012996941896025405,-0.7669915902140677,0.8349388379204885
+M0501,full_1056,352,2218,0.024,0.038,75.87917042380523,70.06311992786294,5.816050495942292,1.9602272727272727,1.9914772727272727,32,2000,2000,3.4138637303623494,9.183352249342093,-0.03125,-0.38352272727272707,0.4517045454545454
+
+Vehicle-size counts and recall by altitude
+03_vehicle_size_recall_by_altitude.csv
+model,subset,vehicles_per_frame,sqrt_box_area_px,vehicles,matched,recall_pct,confidence,match_iou
+yolo26n,high,all,<8,0,0,,0.25,0.5
+yolo26n,high,all,8-<16,12688,199,1.5684,0.25,0.5
+yolo26n,high,all,16-<24,72947,4331,5.9372,0.25,0.5
+yolo26n,high,all,24-<32,13074,8160,62.414,0.25,0.5
+yolo26n,high,all,32-<96,5757,4992,86.7118,0.25,0.5
+yolo26n,high,all,>=96,0,0,,0.25,0.5
+yolo26n,low,all,<8,0,0,,0.25,0.5
+yolo26n,low,all,8-<16,7706,2617,33.9606,0.25,0.5
+yolo26n,low,all,16-<24,17699,13720,77.5185,0.25,0.5
+yolo26n,low,all,24-<32,15517,12393,79.8672,0.25,0.5
+yolo26n,low,all,32-<96,51918,44833,86.3535,0.25,0.5
+yolo26n,low,all,>=96,7027,3935,55.9983,0.25,0.5
+yolo26n,medium,all,<8,7,0,0.0,0.25,0.5
+yolo26n,medium,all,8-<16,54922,10337,18.8212,0.25,0.5
+yolo26n,medium,all,16-<24,41708,28840,69.1474,0.25,0.5
+yolo26n,medium,all,24-<32,45170,33825,74.8838,0.25,0.5
+yolo26n,medium,all,32-<96,28818,24685,85.6583,0.25,0.5
+yolo26n,medium,all,>=96,926,164,17.7106,0.25,0.5
+
+SAHI factorial results at caps 300 and 600
+04_sahi_merge_ablation.csv
+subset,mode,cap,frames,AP50_pct,AP50_95_pct,algorithm,overlap_metric,merge_threshold
+high,greedy_ios,300,1680,11.234962744749033,4.756436649451162,GREEDYNMM,IoS,0.5
+M0601,greedy_ios,300,372,14.26992531935677,4.458690430088937,GREEDYNMM,IoS,0.5
+high,greedy_ios,600,1680,11.234962744749033,4.756436649451162,GREEDYNMM,IoS,0.5
+M0601,greedy_ios,600,372,14.26992531935677,4.458690430088937,GREEDYNMM,IoS,0.5
+high,greedy_iou,300,1680,46.91743913332708,20.24106491583344,GREEDYNMM,IoU,0.5
+M0601,greedy_iou,300,372,45.34171299867011,17.432732494544783,GREEDYNMM,IoU,0.5
+high,greedy_iou,600,1680,47.21332251762094,20.353148679708507,GREEDYNMM,IoU,0.5
+M0601,greedy_iou,600,372,45.34171299867011,17.432732494544783,GREEDYNMM,IoU,0.5
+high,nms_ios,300,1680,49.16032225487654,20.51041496789488,NMS,IoS,0.5
+M0601,nms_ios,300,372,45.12098162660571,15.342825710368594,NMS,IoS,0.5
+high,nms_ios,600,1680,49.16032225487654,20.51041496789488,NMS,IoS,0.5
+M0601,nms_ios,600,372,45.12098162660571,15.342825710368594,NMS,IoS,0.5
+high,nms_iou,300,1680,50.00260628268046,20.8738515838714,NMS,IoU,0.5
+M0601,nms_iou,300,372,45.13715009460133,15.387842390004955,NMS,IoU,0.5
+high,nms_iou,600,1680,50.44997489286225,20.990523849958986,NMS,IoU,0.5
+M0601,nms_iou,600,372,45.13715009460133,15.387842390004955,NMS,IoU,0.5
+M0701,greedy_ios,300,1308,10.898855607210905,4.763982638660418,GREEDYNMM,IoS,0.5
+M0701,greedy_ios,600,1308,10.898855607210905,4.763982638660418,GREEDYNMM,IoS,0.5
+M0701,greedy_iou,300,1308,47.154612722917825,20.537508501747993,GREEDYNMM,IoU,0.5
+M0701,greedy_iou,600,1308,47.45467594959911,20.640777979393246,GREEDYNMM,IoU,0.5
+M0701,nms_ios,300,1308,49.51646929270178,21.144436744916923,NMS,IoS,0.5
+M0701,nms_ios,600,1308,49.51646929270178,21.144436744916923,NMS,IoS,0.5
+M0701,nms_iou,300,1308,50.649385793351534,21.552453032234038,NMS,IoU,0.5
+M0701,nms_iou,600,1308,51.1329628548028,21.71360807600856,NMS,IoU,0.5
+
+Confidence sweep diagnostic
+06a_confidence_vs_recall_and_false_positives.csv
+subset,confidence,frames,vehicles_16_to_lt24,matched_16_to_lt24,recall_16_to_lt24_pct,all_vehicle_true_positives,false_positives,all_vehicle_precision_pct,false_positives_per_frame
+low,0.25,6987,17699,13720,77.51850387027515,77498,32005,70.77249025140864,4.580649778159439
+low,0.15,6987,17699,14267,80.60907395898073,79723,45583,63.62265174851962,6.52397309288679
+low,0.1,6987,17699,14572,82.33233516017854,81088,58084,58.264593452706,8.313152998425648
+low,0.05,6987,17699,14890,84.12904683880446,82901,83880,49.706501340080706,12.005152425933877
+low,0.02,6987,17699,15194,85.84665800327703,84911,130819,39.35984795809577,18.72320022899671
+low,0.01,6987,17699,15367,86.82411435674332,86284,181164,32.261972420807034,25.928724774581365
+low,0.005,6987,17699,15499,87.56991920447483,87429,249725,25.931473451301187,35.741376842707886
+low,0.001,6987,17699,15748,88.97677834905927,89842,544879,14.15456554927283,77.98468584514097
+medium,0.25,7925,41708,28840,69.14740577347271,97851,42958,69.49200690296784,5.420567823343848
+medium,0.15,7925,41708,30731,73.68130814232282,104790,69316,60.1874719998162,8.746498422712934
+medium,0.1,7925,41708,31686,75.9710367315623,109059,92847,54.014739532257586,11.71570977917981
+medium,0.05,7925,41708,32853,78.76906109139733,114506,141884,44.660868208588475,17.90334384858044
+medium,0.02,7925,41708,33865,81.19545410952335,119740,228718,34.362821344322704,28.86031545741325
+medium,0.01,7925,41708,34430,82.55011029059173,122952,320785,27.70830469399667,40.47760252365931
+medium,0.005,7925,41708,34926,83.73933058406061,125604,444870,22.017480200675227,56.13501577287066
+medium,0.001,7925,41708,35682,85.55193248297688,130177,957675,11.966425579950213,120.84227129337539
+high,0.25,1680,72947,4331,5.937187272951595,17682,10623,62.469528351881294,6.323214285714286
+high,0.15,1680,72947,6561,8.99420126941478,21118,17804,54.25723241354504,10.597619047619048
+high,0.1,1680,72947,8100,11.103952184462692,23322,24962,48.30171485378179,14.858333333333333
+high,0.05,1680,72947,10551,14.46392586398344,26696,40578,39.68249249338526,24.15357142857143
+high,0.02,1680,72947,13133,18.003481980067722,30148,70620,29.918228008891713,42.035714285714285
+high,0.01,1680,72947,14801,20.290073615090407,32298,103208,23.83510693253435,61.43333333333333
+high,0.005,1680,72947,16232,22.251771834345483,34126,148010,18.73654851319893,88.10119047619048
+high,0.001,1680,72947,18451,25.29370638957051,37073,318948,10.413149786108123,189.85
+M0601,0.25,372,3926,136,3.4640855832908812,581,359,61.808510638297875,0.9650537634408602
+M0601,0.15,372,3926,210,5.348955680081508,1024,728,58.44748858447488,1.956989247311828
+M0601,0.1,372,3926,290,7.386653082017321,1380,1163,54.26661423515533,3.1263440860215055
+M0601,0.05,372,3926,441,11.232806928171167,1899,2074,47.797634029700475,5.575268817204301
+M0601,0.02,372,3926,605,15.410086602139582,2483,4011,38.23529411764706,10.78225806451613
+M0601,0.01,372,3926,745,18.976057055527253,2878,6141,31.910411353808627,16.508064516129032
+M0601,0.005,372,3926,890,22.669383596535916,3230,8754,26.95260347129506,23.532258064516128
+M0601,0.001,372,3926,1166,29.699439633214467,3965,19946,16.58232612605077,53.61827956989247
+M0701,0.25,1308,69021,4195,6.077860361339303,17101,10264,62.49223460624886,7.847094801223242
+M0701,0.15,1308,69021,6351,9.20154735515278,20094,17076,54.059725585149316,13.055045871559633
+M0701,0.1,1308,69021,7810,11.315396763303921,21942,23799,47.97009247720863,18.19495412844037
+M0701,0.05,1308,69021,10110,14.647715912548355,24797,38504,39.17315682216711,29.43730886850153
+M0701,0.02,1308,69021,12528,18.150997522493153,27665,66609,29.345312599444174,50.924311926605505
+M0701,0.01,1308,69021,14056,20.36481650512163,29420,97067,23.2593072805901,74.21024464831804
+M0701,0.005,1308,69021,15342,22.22801755987308,30896,139256,18.15788236400395,106.46483180428135
+M0701,0.001,1308,69021,17285,25.04310282377827,33108,299002,9.96898617927795,228.5948012232416
+
+Localization miss categories
+06b_localization_miss_breakdown.csv
+subset,vehicles_16_to_lt24,matched_at_025,recovered_at_0001,unmatched_with_candidate_iou_ge_050,unmatched_best_iou_030_to_lt050,unmatched_best_iou_lt030
+low,17699,13720,2028,37,1257,657
+medium,41708,28840,6842,8,2330,3688
+high,72947,4331,14120,24,11662,42810
+M0601,3926,136,1030,6,288,2466
+M0701,69021,4195,13090,18,11374,40344
+
+Sensitivity at 16, 32, and 64 frames
+07_bootstrap_block_length_sensitivity.csv
+scope,full_mode,frames,size_band_gt,full_threshold,tile_threshold,full_recall_pct,tiled_recall_pct,recall_delta_pp,full_fp_per_frame,tiled_fp_per_frame,block_frames,draws,valid_recall_draws,recall_ci_low_pp,recall_ci_high_pp,fp_delta_per_frame,fp_delta_ci_low,fp_delta_ci_high
+official_pooled,full_1152,1680,72947,0.283,0.34,26.94696149259051,25.82285769120046,1.1241038013900493,9.992261904761905,9.982738095238096,16,2000,2000,0.10860102270505881,2.1909595646280904,0.00952380952380949,-0.49410714285714247,0.5833482142857147
+official_pooled,full_1152,1680,72947,0.283,0.34,26.94696149259051,25.82285769120046,1.1241038013900493,9.992261904761905,9.982738095238096,32,2000,2000,-0.18685825214202217,2.5624861367127783,0.00952380952380949,-0.6262053571428559,0.7815922619047609
+official_pooled,full_1152,1680,72947,0.283,0.34,26.94696149259051,25.82285769120046,1.1241038013900493,9.992261904761905,9.982738095238096,64,2000,2000,-0.553790850514793,3.024624812778406,0.00952380952380949,-0.8024851190476189,1.047678571428571
+M0601,full_1152,372,3926,0.198,0.124,32.93428425878757,30.53998981151299,2.394294447274582,9.973118279569892,9.951612903225806,16,2000,2000,0.36940609809506986,4.324208352491136,0.021505376344086002,-1.010819892473119,1.0432795698924715
+M0601,full_1152,372,3926,0.198,0.124,32.93428425878757,30.53998981151299,2.394294447274582,9.973118279569892,9.951612903225806,32,2000,2000,0.5601497330811853,4.344372916013749,0.021505376344086002,-1.2608198924731173,1.1613575268817191
+M0601,full_1152,372,3926,0.198,0.124,32.93428425878757,30.53998981151299,2.394294447274582,9.973118279569892,9.951612903225806,64,2000,2000,0.8679341501312354,4.323044658760416,0.021505376344086002,-1.3953629032258077,1.4571236559139777
+M0701,full_1152,1308,69021,0.309,0.406,25.440083452862172,23.045160168644326,2.394923284217846,9.9717125382263,9.984709480122325,16,2000,2000,1.331631089966237,3.506361578758789,-0.012996941896025405,-0.5535550458715589,0.6185779816513752
+M0701,full_1152,1308,69021,0.309,0.406,25.440083452862172,23.045160168644326,2.394923284217846,9.9717125382263,9.984709480122325,32,2000,2000,0.9940052441050554,3.868137553608643,-0.012996941896025405,-0.7669915902140677,0.8349388379204885
+M0701,full_1152,1308,69021,0.309,0.406,25.440083452862172,23.045160168644326,2.394923284217846,9.9717125382263,9.984709480122325,64,2000,2000,0.6528471631086066,4.335753176105563,-0.012996941896025405,-0.8977637614678886,1.1363149847094791
+M0501,full_1056,352,2218,0.024,0.038,75.87917042380523,70.06311992786294,5.816050495942292,1.9602272727272727,1.9914772727272727,16,2000,2000,3.5392287457760614,8.63037620870266,-0.03125,-0.3665482954545454,0.3352272727272727
+M0501,full_1056,352,2218,0.024,0.038,75.87917042380523,70.06311992786294,5.816050495942292,1.9602272727272727,1.9914772727272727,32,2000,2000,3.4138637303623494,9.183352249342093,-0.03125,-0.38352272727272707,0.4517045454545454
+M0501,full_1056,352,2218,0.024,0.038,75.87917042380523,70.06311992786294,5.816050495942292,1.9602272727272727,1.9914772727272727,64,2000,2000,3.220910677221274,8.910255654274584,-0.03125,-0.4036931818181819,0.559659090909091
+
+Per-sequence operating-point curves
+08_per_sequence_recall_vs_false_positives.csv
+subset,mode,fp_budget,actual_fp_per_frame,recall_16_to_lt24_pct,confidence
+M0601,full_960,2.0,1.9919354838709677,11.334691798267958,0.365
+M0601,tiled_640,2.0,1.9973118279569892,10.010188487009678,0.513
+M0601,full_1152,2.0,1.9946236559139785,13.728986245542536,0.551
+M0601,full_960,2.5,2.475806451612903,12.50636780438105,0.33
+M0601,tiled_640,2.5,2.4811827956989245,12.557310239429444,0.464
+M0601,full_1152,2.5,2.4919354838709675,16.07233825776872,0.516
+M0601,full_960,3.0,2.9811827956989245,14.034640855832908,0.298
+M0601,tiled_640,3.0,2.997311827956989,14.391237901171676,0.422
+M0601,full_1152,3.0,2.9946236559139785,17.70249617931737,0.483
+M0601,full_960,3.5,3.4919354838709675,14.900662251655628,0.272
+M0601,tiled_640,3.5,3.497311827956989,16.148751910341314,0.387
+M0601,full_1152,3.5,3.5,19.077941925624046,0.456
+M0601,full_960,4.0,3.9838709677419355,16.046867040244525,0.247
+M0601,tiled_640,4.0,3.997311827956989,18.135506877228732,0.348
+M0601,full_1152,4.0,3.9946236559139785,20.147733061640345,0.432
+M0601,full_960,4.5,4.494623655913978,17.167600611309222,0.222
+M0601,tiled_640,4.5,4.497311827956989,19.638308711156395,0.32
+M0601,full_1152,4.5,4.483870967741935,21.013754457463065,0.407
+M0601,full_960,5.0,5.0,18.110035659704533,0.201
+M0601,tiled_640,5.0,4.989247311827957,20.911869587366276,0.293
+M0601,full_1152,5.0,4.986559139784946,22.083545593479368,0.386
+M0601,full_960,5.5,5.467741935483871,18.69587366276108,0.183
+M0601,tiled_640,5.5,5.497311827956989,22.134488028527763,0.271
+M0601,full_1152,5.5,5.491935483870968,23.28069281711666,0.361
+M0601,full_960,6.0,5.962365591397849,19.612837493632195,0.165
+M0601,tiled_640,6.0,5.997311827956989,23.306164034640855,0.248
+M0601,full_1152,6.0,5.991935483870968,24.24859908303617,0.339
+M0601,full_960,6.5,6.489247311827957,20.351502801833927,0.149
+M0601,tiled_640,6.5,6.491935483870968,24.477840040753946,0.227
+M0601,full_1152,6.5,6.483870967741935,25.394803871625065,0.319
+M0601,full_960,7.0,6.951612903225806,21.166581762608253,0.135
+M0601,tiled_640,7.0,6.991935483870968,25.31839021905247,0.21
+M0601,full_1152,7.0,6.970430107526882,26.158940397350992,0.3
+M0601,full_960,7.5,7.494623655913978,21.98166072338258,0.123
+M0601,tiled_640,7.5,7.486559139784946,26.337238920020376,0.192
+M0601,full_1152,7.5,7.473118279569892,27.1777890983189,0.281
+M0601,full_960,8.0,7.973118279569892,22.949566989302088,0.112
+M0601,tiled_640,8.0,7.989247311827957,27.1777890983189,0.176
+M0601,full_1152,8.0,7.983870967741935,28.400407539480387,0.262
+M0601,full_960,8.5,8.440860215053764,23.58634742740703,0.105
+M0601,tiled_640,8.5,8.481182795698924,27.916454406520632,0.163
+M0601,full_1152,8.5,8.489247311827956,29.801324503311257,0.242
+M0601,full_960,9.0,8.943548387096774,24.299541518084563,0.098
+M0601,tiled_640,9.0,8.991935483870968,28.807947019867548,0.148
+M0601,full_1152,9.0,8.981182795698924,30.820173204279165,0.226
+M0601,full_960,9.5,9.481182795698924,25.0127356087621,0.09
+M0601,tiled_640,9.5,9.486559139784946,29.826795720835456,0.135
+M0601,full_1152,9.5,9.46774193548387,32.04279164544065,0.211
+M0601,full_960,10.0,9.978494623655914,25.598573611818644,0.083
+M0601,tiled_640,10.0,9.951612903225806,30.53998981151299,0.124
+M0601,full_1152,10.0,9.973118279569892,32.93428425878757,0.198
+M0701,full_960,2.0,1.9992354740061162,3.7944973269005087,0.62
+M0701,tiled_640,2.0,1.9877675840978593,3.97270395966445,0.717
+M0701,full_1152,2.0,1.9938837920489296,5.156401674852581,0.659
+M0701,full_960,2.5,2.5,5.153504006027151,0.587
+M0701,tiled_640,2.5,2.4755351681957185,5.754770287303864,0.698
+M0701,full_1152,2.5,2.485474006116208,6.864577447443532,0.632
+M0701,full_960,3.0,2.993119266055046,6.42413178597818,0.555
+M0701,tiled_640,3.0,2.9908256880733943,7.399197345735356,0.678
+M0701,full_1152,3.0,2.988532110091743,8.640848437432085,0.606
+M0701,full_960,3.5,3.4862385321100917,7.639703858246041,0.525
+M0701,tiled_640,3.5,3.479357798165138,8.726329667782268,0.661
+M0701,full_1152,3.5,3.473241590214067,10.027382970400312,0.584
+M0701,full_960,4.0,3.982415902140673,8.813259732545168,0.498
+M0701,tiled_640,4.0,3.978593272171254,10.121557207226786,0.642
+M0701,full_1152,4.0,3.9877675840978593,11.535619594036598,0.56
+M0701,full_960,4.5,4.493119266055046,9.966531925066285,0.471
+M0701,tiled_640,4.5,4.491590214067278,11.318294432129353,0.624
+M0701,full_1152,4.5,4.483180428134556,12.90331927963953,0.537
+M0701,full_960,5.0,4.994648318042813,11.090827429333102,0.446
+M0701,tiled_640,5.0,4.979357798165138,12.371597050173136,0.607
+M0701,full_1152,5.0,4.973241590214068,14.129033192796395,0.516
+M0701,full_960,5.5,5.47782874617737,12.13109053766245,0.422
+M0701,tiled_640,5.5,5.499235474006116,13.465467031772938,0.588
+M0701,full_1152,5.5,5.495412844036697,15.544544414018922,0.492
+M0701,full_960,6.0,5.980886850152905,13.233653525738543,0.397
+M0701,tiled_640,6.0,5.982415902140673,14.460816273308124,0.571
+M0701,full_1152,6.0,5.9984709480122325,16.78329783689022,0.469
+M0701,full_960,6.5,6.499235474006116,14.229002767273728,0.374
+M0701,tiled_640,6.5,6.477064220183486,15.514118891351908,0.552
+M0701,full_1152,6.5,6.492354740061162,17.977137392967357,0.447
+M0701,full_960,7.0,6.992354740061162,15.131626606395155,0.354
+M0701,tiled_640,7.0,6.9755351681957185,16.538444821141393,0.533
+M0701,full_1152,7.0,6.999235474006116,19.194158299647935,0.425
+M0701,full_960,7.5,7.477064220183486,16.011069094913143,0.336
+M0701,tiled_640,7.5,7.473241590214068,17.738079714869386,0.512
+M0701,full_1152,7.5,7.484709480122324,20.359021167470768,0.403
+M0701,full_960,8.0,7.990825688073395,16.78619550571565,0.317
+M0701,tiled_640,8.0,7.985474006116208,18.836296199707334,0.491
+M0701,full_1152,8.0,7.980886850152905,21.43695397053071,0.383
+M0701,full_960,8.5,8.49388379204893,17.575810260645312,0.3
+M0701,tiled_640,8.5,8.48165137614679,19.946103359847005,0.469
+M0701,full_1152,8.5,8.496177370030582,22.60906101041712,0.362
+M0701,full_960,9.0,8.998470948012232,18.3103693078918,0.284
+M0701,tiled_640,9.0,8.992354740061161,21.039973341446807,0.447
+M0701,full_1152,9.0,8.970183486238533,23.578331232523436,0.344
+M0701,full_960,9.5,9.496941896024465,19.042030686312863,0.269
+M0701,tiled_640,9.5,9.499235474006117,22.09037829066516,0.426
+M0701,full_1152,9.5,9.497706422018348,24.583822314947625,0.325
+M0701,full_960,10.0,9.990825688073395,19.65343880847858,0.255
+M0701,tiled_640,10.0,9.984709480122325,23.045160168644326,0.406
+M0701,full_1152,10.0,9.9717125382263,25.440083452862172,0.309
+
+SAHI comparison: same-run accuracy and latency
+09_sahi_accuracy_vs_latency.csv
+mode,subset,images,AP50_pct,AP50_95_pct,median_ms_per_frame
+full_1152,high,1680,45.53066156835136,20.264807413716206,16.027946331547312
+tiled_640,high,1680,43.57653000594646,18.667548351554853,13.871661578571635
+sahi_greedy_ios,high,1680,11.234962744749033,4.756436649451162,116.10543849404796
+sahi_nms_iou,high,1680,50.00260628268046,20.8738515838714,87.99329274702359
+
+Sequence crowding and size distribution
+10_vehicle_size_and_crowding_by_sequence.csv
+sequence,frames,vehicles,median_vehicles_per_frame,p90_vehicles_per_frame,median_size_px,under_8,size_8_lt16,size_16_lt24,size_24_lt32,size_32_lt96,size_96_plus,pct_nearest_center_within_32px,pct_focus_nearest_center_within_32px
+M0501,352,4583,13.0,14.0,17.32050895690918,0,1822,2218,340,203,0,45.34147938031857,32.05590622182146
+M0601,372,10423,30.0,33.0,16.431676864624023,0,4767,3926,1152,578,0,83.77626403146887,89.93886907794193
+M0701,1308,94043,73.0,91.0,18.734994888305664,0,7921,69021,11922,5179,0,79.97511776527759,86.6156676953391
+
+Exploratory augmentation comparison
+11_zoom_out_augmentation_by_altitude.csv
+variant,seed,epochs,altitude,images,AP50_pct,AP50_95_pct,eval_seconds
+baseline,42,20,low,6987,77.795,48.434,44.5
+baseline,42,20,medium,7925,60.951,28.075,50.56
+baseline,42,20,high,1680,25.403,11.606,11.92
+zoom_out_0.70x,42,20,low,6987,75.098,44.944,46.17
+zoom_out_0.70x,42,20,medium,7925,52.549,25.064,50.0
+zoom_out_0.70x,42,20,high,1680,15.073,7.236,11.09
+
+Source locations and table row counts
+support_figure_data_index.csv
+filename,row_count,source
+01a_recall_vs_false_positives.csv,102,latency_check and phase_2/510: matched_false_positive_budgets.csv
+01b_end_to_end_latency.csv,6,latency_check: heldout_high_timing_repeats.csv; phase_2/510: m0501_timing_repeats.csv
+02_paired_recall_intervals.csv,4,phase_2/paired: point_estimates.csv and paired_block_intervals.csv
+03_vehicle_size_recall_by_altitude.csv,18,"check_point/fine_size_recall.csv, pooled density rows"
+04_sahi_merge_ablation.csv,24,phase_2/2x2_ablation: merge_ap.csv
+05_qualitative_frame_candidates.csv,1008,"phase_2/paired: paired_frame_counts.csv, official pooled thresholds"
+06a_confidence_vs_recall_and_false_positives.csv,40,check_point/yolo26n_confidence_sweep.csv
+06b_localization_miss_breakdown.csv,5,check_point/yolo26n_miss_breakdown.csv
+07_bootstrap_block_length_sensitivity.csv,12,phase_2/paired: point_estimates.csv and paired_block_intervals.csv
+08_per_sequence_recall_vs_false_positives.csv,102,latency_check: matched_false_positive_budgets.csv
+09_sahi_accuracy_vs_latency.csv,4,sahi/merge_comp: ap_by_mode.csv and heldout_high_timing_medians.csv
+10_vehicle_size_and_crowding_by_sequence.csv,3,phase_2/510: three_video_size_crowding.csv
+11_zoom_out_augmentation_by_altitude.csv,6,target-aug-640: control_altitude_results.csv and training altitude_results.csv
+
+PART D — SUBMISSION AND REPRODUCIBILITY NOTES
+
+Submission decisions and checks
+- Confirm author names, affiliations, correspondence, and the target venue's page limit and template. The current source uses generic IEEEtran conference mode.
+- Keep the two timing experiments distinct. For the official latency-matching figure use 14.73 vs. 14.66 ms/frame. In the separate SAHI run full-frame 1152 was 16.03 ms/frame, fixed tiled 640 was 13.87 ms/frame, and SAHI NMS/IoU was 87.99 ms/frame. Keep each accuracy value paired with the timings from its run.
+- Describe the official 17-point sweep as a false-positive-ceiling comparison and show achieved FP/frame. The 0.10 FP/frame agreement check and the 5% latency tolerance are different criteria. On M0501 only eight matched latency comparisons met the 0.10 FP/frame agreement check across all ceilings. The comparison near 2 FP/frame meets it.
+- The official whole-test single-pass timing gap was 5.37%. The near-equal-latency conclusion applies to the evaluated high-altitude subsets.
+- Describe the paired bootstrap as uncertainty over contiguous frames within the tested videos at fixed thresholds. Thresholds were selected separately for pooled and per-video results. The pooled difference is not the average of the per-video differences. Some size-plot Wilson intervals are descriptive and do not account for frame clustering.
+- The high-altitude source-to-target performance gap can reflect crowding and scene composition. The evaluation includes two official high-altitude videos plus M0501 and supports within-UAVDT-M conclusions. A separate benchmark is needed for a cross-dataset claim.
+- The fixed checkpoint was source-trained. M0501 was outside its training and validation manifests. The confidence sweeps used evaluation frames, so treat their operating points as descriptive. Separate calibration would be needed for deployment.
+- Figure numbers in Part A are manuscript numbers. In the supplied graphics, keep the asset names as keys. The qualitative overlay originally called Fig. 6 is a separate pending figure. Its candidate frames are M0701 img000452 and img001159, with pooled confidence thresholds 0.217 for full-frame 960, 0.283 for full-frame 1152, and 0.340 for tiled 640. Export the per-mode prediction boxes before adding the overlay. The frames and ground-truth labels already exist in the supplemental input archive.
+- Confirm final cross-references after the qualitative figure is added or if the appendix is moved to supplementary material. Verify the IEEE PDF build and layout before submission.
+- The exploratory zoom-out result used seed 42. Across-seed means and standard deviations require additional runs.
+- The proposed contribution is the controlled benchmark, the operating-point comparison, and the evidence about merge settings. A selective-tiling method would require its own calibration and comparisons and was not evaluated here.
+
+Reproducibility inventory
+- observations.md is the primary chronology. Part B retains the observation-level archive references.
+- manuscript/ieee/main.tex is the IEEE source. The paper's references and titles are in Part A.
+- paper_figures/uavdt_m_paper_figure_data.zip holds the derived CSVs and data index. The package in Part C reproduces its numeric tables for writing. The qualitative candidate list is a separate 1,008-row frame-selection CSV in that archive.
+- paper_figures/uavdt_m_figure_4_and_6_inputs.zip contains the per-frame bootstrap counts, selected frames, and ground truth. The per-frame records remain in the archive.
+- Keep the trained checkpoint identity, split manifests, model/training versions, scoring code, and timing logs alongside the IEEE submission package where permitted.
+

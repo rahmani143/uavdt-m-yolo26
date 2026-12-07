@@ -1,0 +1,363 @@
+[1mdiff --git a/UAVDT_Kaggle_Download_Prepare_Verify.ipynb b/UAVDT_Kaggle_Download_Prepare_Verify.ipynb[m
+[1mdeleted file mode 100644[m
+[1mindex 3927f17..0000000[m
+[1m--- a/UAVDT_Kaggle_Download_Prepare_Verify.ipynb[m
+[1m+++ /dev/null[m
+[36m@@ -1,406 +0,0 @@[m
+[31m-{[m
+[31m- "cells": [[m
+[31m-  {[m
+[31m-   "cell_type": "markdown",[m
+[31m-   "metadata": {},[m
+[31m-   "source": [[m
+[31m-    "# UAVDT-M setup and verification on Kaggle\n",[m
+[31m-    "\n",[m
+[31m-    "Select **CPU**, enable **Internet**, and click **Run All**. No Kaggle dataset or Add Input step is required. The notebook downloads the three original UAVDT-M archives, builds the sequence-level altitude splits, exports YOLO labels, and verifies the result.\n",[m
+[31m-    "\n",[m
+[31m-    "The 6.8 GB image archive is downloaded once per session. If the transfer fails, rerun the download cell in the same session to resume it. A fresh session downloads the files again. The prepared dataset is available at `/kaggle/working/uavdt/yolo` and the manifests at `/kaggle/working/uavdt/splits`.\n",[m
+[31m-    "\n",[m
+[31m-    "Source: [UAVDT-M mirror](https://huggingface.co/datasets/vanthanh/UAVDT-Benchmark-M/tree/main).\n"[m
+[31m-   ],[m
+[31m-   "id": "uavdt-01"[m
+[31m-  },[m
+[31m-  {[m
+[31m-   "cell_type": "code",[m
+[31m-   "metadata": {},[m
+[31m-   "execution_count": null,[m
+[31m-   "outputs": [],[m
+[31m-   "source": [[m
+[31m-    "from pathlib import Path\n",[m
+[31m-    "from zipfile import ZipFile, is_zipfile\n",[m
+[31m-    "import json\n",[m
+[31m-    "import subprocess\n",[m
+[31m-    "\n",[m
+[31m-    "ROOT = Path(\"/kaggle/working/uavdt\")\n",[m
+[31m-    "MIRROR = \"https://huggingface.co/datasets/vanthanh/UAVDT-Benchmark-M/resolve/main\"\n",[m
+[31m-    "ARCHIVES = (\"M_attr.zip\", \"UAV-benchmark-MOTD_v1.0.zip\", \"UAV-benchmark-M.zip\")\n",[m
+[31m-    "\n",[m
+[31m-    "def get_archive(name):\n",[m
+[31m-    "    destination = Path(\"/tmp/uavdt-archives\") / name\n",[m
+[31m-    "    if is_zipfile(destination):\n",[m
+[31m-    "        return destination\n",[m
+[31m-    "    destination.parent.mkdir(parents=True, exist_ok=True)\n",[m
+[31m-    "    partial = destination.with_suffix(\".zip.part\")\n",[m
+[31m-    "    print(f\"Downloading {name} from the UAVDT-M mirror\", flush=True)\n",[m
+[31m-    "    subprocess.run(\n",[m
+[31m-    "        [\"curl\", \"--fail\", \"--location\", \"--continue-at\", \"-\", \"--retry\", \"4\",\n",[m
+[31m-    "         \"--retry-delay\", \"3\", \"--output\", str(partial), f\"{MIRROR}/{name}\"],\n",[m
+[31m-    "        check=True,\n",[m
+[31m-    "    )\n",[m
+[31m-    "    if not is_zipfile(partial):\n",[m
+[31m-    "        raise ValueError(f\"Download is not a complete ZIP: {partial}\")\n",[m
+[31m-    "    partial.replace(destination)\n",[m
+[31m-    "    return destination\n",[m
+[31m-    "\n",[m
+[31m-    "archives = {name: get_archive(name) for name in ARCHIVES}\n",[m
+[31m-    "for name, path in archives.items():\n",[m
+[31m-    "    print(name, f\"{path.stat().st_size:,} bytes\", path)\n"[m
+[31m-   ],[m
+[31m-   "id": "uavdt-02"[m
+[31m-  },[m
+[31m-  {[m
+[31m-   "cell_type": "markdown",[m
+[31m-   "metadata": {},[m
+[31m-   "source": [[m
+[31m-    "## Rebuild the sequence manifest"[m
+[31m-   ],[m
+[31m-   "id": "uavdt-03"[m
+[31m-  },[m
+[31m-  {[m
+[31m-   "cell_type": "code",[m
+[31m-   "metadata": {},[m
+[31m-   "execution_count": null,[m
+[31m-   "outputs": [],[m
+[31m-   "source": [[m
+[31m-    "\"\"\"Build sequence-level low-to-high splits from the UAVDT-M attributes.\"\"\"\n",[m
+[31m-    "\n",[m
+[31m-    "import argparse\n",[m
+[31m-    "import json\n",[m
+[31m-    "import re\n",[m
+[31m-    "from collections import Counter\n",[m
+[31m-    "from pathlib import Path\n",[m
+[31m-    "\n",[m
+[31m-    "\n",[m
+[31m-    "BANDS = (\"low\", \"medium\", \"high\")\n",[m
+[31m-    "ROLES = {\n",[m
+[31m-    "    \"train\": (\"source_train\", \"unused_medium_train\", \"target_train_unlabeled\"),\n",[m
+[31m-    "    \"test\": (\"test_low\", \"test_medium\", \"test_high\"),\n",[m
+[31m-    "}\n",[m
+[31m-    "\n",[m
+[31m-    "\n",[m
+[31m-    "def build_splits(attributes):\n",[m
+[31m-    "    sequences = {}\n",[m
+[31m-    "    counts = Counter()\n",[m
+[31m-    "    for partition, roles in ROLES.items():\n",[m
+[31m-    "        for path in sorted((attributes / partition).glob(\"*.txt\")):\n",[m
+[31m-    "            match = re.fullmatch(r\"(M\\d{4})\\s*_attr\", path.stem)\n",[m
+[31m-    "            if match is None:\n",[m
+[31m-    "                raise ValueError(f\"Unexpected attribute file: {path}\")\n",[m
+[31m-    "            sequence = match[1]\n",[m
+[31m-    "            if sequence in sequences:\n",[m
+[31m-    "                raise ValueError(f\"Duplicate sequence: {sequence}\")\n",[m
+[31m-    "            fields = path.read_text(encoding=\"utf-8-sig\").strip().split(\",\")\n",[m
+[31m-    "            flags = [int(value) for value in fields[3:6]]\n",[m
+[31m-    "            if len(fields) != 10 or sorted(flags) != [0, 0, 1]:\n",[m
+[31m-    "                raise ValueError(f\"Invalid sequence attributes: {path}\")\n",[m
+[31m-    "            band = flags.index(1)\n",[m
+[31m-    "            sequences[sequence] = {\n",[m
+[31m-    "                \"partition\": partition,\n",[m
+[31m-    "                \"altitude\": BANDS[band],\n",[m
+[31m-    "                \"altitude_tag\": band / 2,\n",[m
+[31m-    "                \"role\": roles[band],\n",[m
+[31m-    "            }\n",[m
+[31m-    "            counts[partition] += 1\n",[m
+[31m-    "    if counts != {\"train\": 30, \"test\": 20}:\n",[m
+[31m-    "        raise ValueError(f\"Expected the 30/20 UAVDT-M attribute split, got {dict(counts)}\")\n",[m
+[31m-    "    return sequences\n",[m
+[31m-    "\n",[m
+[31m-    "\n",[m
+[31m-    "raw = ROOT / \"raw\"\n",[m
+[31m-    "with ZipFile(archives[\"M_attr.zip\"]) as archive:\n",[m
+[31m-    "    for member in archive.namelist():\n",[m
+[31m-    "        if member.startswith(\"M_attr/\") and member.endswith(\".txt\"):\n",[m
+[31m-    "            archive.extract(member, raw)\n",[m
+[31m-    "\n",[m
+[31m-    "sequences = build_splits(raw / \"M_attr\")\n",[m
+[31m-    "splits = {\n",[m
+[31m-    "    role: [seq for seq, entry in sequences.items() if entry[\"role\"] == role]\n",[m
+[31m-    "    for roles in ROLES.values()\n",[m
+[31m-    "    for role in roles\n",[m
+[31m-    "}\n",[m
+[31m-    "manifest = {\"protocol\": \"uavdt_m_attributes_low_to_high\", \"splits\": splits, \"sequences\": sequences}\n",[m
+[31m-    "split_dir = ROOT / \"splits\"\n",[m
+[31m-    "split_dir.mkdir(parents=True, exist_ok=True)\n",[m
+[31m-    "(split_dir / \"sequences.json\").write_text(json.dumps(manifest, indent=2), encoding=\"utf-8\")\n",[m
+[31m-    "assert splits[\"target_train_unlabeled\"] == [\"M0501\"]\n",[m
+[31m-    "assert splits[\"test_high\"] == [\"M0601\", \"M0701\"]\n",[m
+[31m-    "for role, members in splits.items():\n",[m
+[31m-    "    print(f\"{role}: {len(members)} sequences\")\n"[m
+[31m-   ],[m
+[31m-   "id": "uavdt-04"[m
+[31m-  },[m
+[31m-  {[m
+[31m-   "cell_type": "markdown",[m
+[31m-   "metadata": {},[m
+[31m-   "source": [[m
+[31m-    "## Export images and one-class YOLO labels\n",[m
+[31m-    "\n",[m
+[31m-    "This can take several minutes. Labels use the downloaded 1024 × 540 image dimensions. High-altitude adaptation images are exported without labels. Medium-altitude training images are omitted from the export."[m
+[31m-   ],[m
+[31m-   "id": "uavdt-05"[m
+[31m-  },[m
+[31m-  {[m
+[31m-   "cell_type": "code",[m
+[31m-   "metadata": {},[m
+[31m-   "execution_count": null,[m
+[31m-   "outputs": [],[m
+[31m-   "source": [[m
+[31m-    "\"\"\"Extract the selected UAVDT frames and write one-class YOLO labels.\"\"\"\n",[m
+[31m-    "\n",[m
+[31m-    "import argparse\n",[m
+[31m-    "import csv\n",[m
+[31m-    "import json\n",[m
+[31m-    "import re\n",[m
+[31m-    "import shutil\n",[m
+[31m-    "from collections import defaultdict\n",[m
+[31m-    "from pathlib import Path, PurePosixPath\n",[m
+[31m-    "from zipfile import ZipFile\n",[m
+[31m-    "\n",[m
+[31m-    "\n",[m
+[31m-    "WIDTH, HEIGHT = 1024, 540\n",[m
+[31m-    "IMAGE_NAME = re.compile(r\"img(\\d+)\\.jpg\", re.IGNORECASE)\n",[m
+[31m-    "\n",[m
+[31m-    "\n",[m
+[31m-    "def read_boxes(path):\n",[m
+[31m-    "    boxes = defaultdict(list)\n",[m
+[31m-    "    with path.open(newline=\"\", encoding=\"utf-8-sig\") as stream:\n",[m
+[31m-    "        for row in csv.reader(stream):\n",[m
+[31m-    "            if not row:\n",[m
+[31m-    "                continue\n",[m
+[31m-    "            frame = int(row[0])\n",[m
+[31m-    "            x, y, width, height = map(float, row[2:6])\n",[m
+[31m-    "            left, top = max(0, x), max(0, y)\n",[m
+[31m-    "            right, bottom = min(WIDTH, x + width), min(HEIGHT, y + height)\n",[m
+[31m-    "            if right <= left or bottom <= top:\n",[m
+[31m-    "                raise ValueError(f\"Invalid vehicle box in {path}: {row}\")\n",[m
+[31m-    "            boxes[frame].append((left, top, right, bottom))\n",[m
+[31m-    "    return boxes\n",[m
+[31m-    "\n",[m
+[31m-    "\n",[m
+[31m-    "def index_images(archive, sequences):\n",[m
+[31m-    "    images = defaultdict(dict)\n",[m
+[31m-    "    for member in archive.infolist():\n",[m
+[31m-    "        path = PurePosixPath(member.filename)\n",[m
+[31m-    "        match = IMAGE_NAME.fullmatch(path.name)\n",[m
+[31m-    "        sequence = path.parent.name\n",[m
+[31m-    "        if sequence in sequences and match:\n",[m
+[31m-    "            frame = int(match[1])\n",[m
+[31m-    "            if frame in images[sequence]:\n",[m
+[31m-    "                raise ValueError(f\"Duplicate image for {sequence} frame {frame}\")\n",[m
+[31m-    "            images[sequence][frame] = member\n",[m
+[31m-    "    return images\n",[m
+[31m-    "\n",[m
+[31m-    "\n",[m
+[31m-    "def prepare(root, image_zip):\n",[m
+[31m-    "    manifest = json.loads((root / \"splits/sequences.json\").read_text(encoding=\"utf-8\"))\n",[m
+[31m-    "    gt_root = root / \"raw/UAV-benchmark-MOTD_v1.0/GT\"\n",[m
+[31m-    "    listed = [sequence for members in manifest[\"splits\"].values() for sequence in members]\n",[m
+[31m-    "    if len(listed) != len(set(listed)) or set(listed) != set(manifest[\"sequences\"]):\n",[m
+[31m-    "        raise ValueError(\"Split manifest must assign every sequence exactly once\")\n",[m
+[31m-    "    for role, members in manifest[\"splits\"].items():\n",[m
+[31m-    "        if any(manifest[\"sequences\"][sequence][\"role\"] != role for sequence in members):\n",[m
+[31m-    "            raise ValueError(f\"Split manifest has conflicting assignments for {role}\")\n",[m
+[31m-    "    output = root / \"yolo\"\n",[m
+[31m-    "    statistics = {}\n",[m
+[31m-    "    with ZipFile(image_zip) as archive:\n",[m
+[31m-    "        images = index_images(archive, manifest[\"sequences\"])\n",[m
+[31m-    "        annotations = {}\n",[m
+[31m-    "        for sequence, entry in manifest[\"sequences\"].items():\n",[m
+[31m-    "            if not images[sequence]:\n",[m
+[31m-    "                raise ValueError(f\"Image archive is missing sequence {sequence}\")\n",[m
+[31m-    "            if entry[\"role\"] != \"target_train_unlabeled\":\n",[m
+[31m-    "                annotations[sequence] = read_boxes(gt_root / f\"{sequence}_gt_whole.txt\")\n",[m
+[31m-    "                missing = annotations[sequence].keys() - images[sequence].keys()\n",[m
+[31m-    "                if missing:\n",[m
+[31m-    "                    raise ValueError(f\"{sequence} is missing annotated frames: {sorted(missing)[:10]}\")\n",[m
+[31m-    "\n",[m
+[31m-    "        for role, sequences in manifest[\"splits\"].items():\n",[m
+[31m-    "            frame_count = sum(len(images[seq]) for seq in sequences)\n",[m
+[31m-    "            boxes = [box for seq in sequences for frame in annotations.get(seq, {}).values() for box in frame]\n",[m
+[31m-    "            areas = [(right - left) * (bottom - top) for left, top, right, bottom in boxes]\n",[m
+[31m-    "            statistics[role] = {\n",[m
+[31m-    "                \"sequences\": len(sequences),\n",[m
+[31m-    "                \"frames\": frame_count,\n",[m
+[31m-    "                \"boxes\": len(boxes),\n",[m
+[31m-    "                \"box_area_counts\": {\n",[m
+[31m-    "                    \"small\": sum(area < 32**2 for area in areas),\n",[m
+[31m-    "                    \"medium\": sum(32**2 <= area < 96**2 for area in areas),\n",[m
+[31m-    "                    \"large\": sum(area >= 96**2 for area in areas),\n",[m
+[31m-    "                },\n",[m
+[31m-    "            }\n",[m
+[31m-    "            if role == \"unused_medium_train\":\n",[m
+[31m-    "                continue\n",[m
+[31m-    "            for sequence in sequences:\n",[m
+[31m-    "                image_dir = output / \"images\" / role / sequence\n",[m
+[31m-    "                image_dir.mkdir(parents=True, exist_ok=True)\n",[m
+[31m-    "                label_dir = output / \"labels\" / role / sequence\n",[m
+[31m-    "                if sequence in annotations:\n",[m
+[31m-    "                    label_dir.mkdir(parents=True, exist_ok=True)\n",[m
+[31m-    "                for frame, member in sorted(images[sequence].items()):\n",[m
+[31m-    "                    name = f\"img{frame:06d}\"\n",[m
+[31m-    "                    destination = image_dir / f\"{name}.jpg\"\n",[m
+[31m-    "                    if not destination.is_file() or destination.stat().st_size != member.file_size:\n",[m
+[31m-    "                        temporary = destination.with_suffix(\".part\")\n",[m
+[31m-    "                        with archive.open(member) as source, temporary.open(\"wb\") as stream:\n",[m
+[31m-    "                            shutil.copyfileobj(source, stream)\n",[m
+[31m-    "                        temporary.replace(destination)\n",[m
+[31m-    "                    if sequence in annotations:\n",[m
+[31m-    "                        lines = []\n",[m
+[31m-    "                        for left, top, right, bottom in annotations[sequence].get(frame, []):\n",[m
+[31m-    "                            values = ((left + right) / (2 * WIDTH), (top + bottom) / (2 * HEIGHT),\n",[m
+[31m-    "                                      (right - left) / WIDTH, (bottom - top) / HEIGHT)\n",[m
+[31m-    "                            lines.append(\"0 \" + \" \".join(f\"{value:.8f}\" for value in values))\n",[m
+[31m-    "                        (label_dir / f\"{name}.txt\").write_text(\"\\n\".join(lines), encoding=\"utf-8\")\n",[m
+[31m-    "            print(f\"{role}: {frame_count} frames, {len(boxes)} exported boxes\", flush=True)\n",[m
+[31m-    "    (root / \"splits/statistics.json\").write_text(\n",[m
+[31m-    "        json.dumps(statistics, indent=2) + \"\\n\", encoding=\"utf-8\"\n",[m
+[31m-    "    )\n",[m
+[31m-    "\n",[m
+[31m-    "\n",[m
+[31m-    "with ZipFile(archives[\"UAV-benchmark-MOTD_v1.0.zip\"]) as archive:\n",[m
+[31m-    "    names = set(archive.namelist())\n",[m
+[31m-    "    for seq in sequences:\n",[m
+[31m-    "        for suffix in (\"whole\", \"ignore\"):\n",[m
+[31m-    "            member = f\"UAV-benchmark-MOTD_v1.0/GT/{seq}_gt_{suffix}.txt\"\n",[m
+[31m-    "            if suffix == \"whole\" or member in names:\n",[m
+[31m-    "                archive.extract(member, raw)\n",[m
+[31m-    "\n",[m
+[31m-    "prepare(ROOT, archives[\"UAV-benchmark-M.zip\"])\n"[m
+[31m-   ],[m
+[31m-   "id": "uavdt-06"[m
+[31m-  },[m
+[31m-  {[m
+[31m-   "cell_type": "markdown",[m
+[31m-   "metadata": {},[m
+[31m-   "source": [[m
+[31m-    "## Verify the export"[m
+[31m-   ],[m
+[31m-   "id": "uavdt-07"[m
+[31m-  },[m
+[31m-  {[m
+[31m-   "cell_type": "code",[m
+[31m-   "metadata": {},[m
+[31m-   "execution_count": null,[m
+[31m-   "outputs": [],[m
+[31m-   "source": [[m
+[31m-    "from pathlib import Path\n",[m
+[31m-    "import json\n",[m
+[31m-    "\n",[m
+[31m-    "EXPECTED = {\n",[m
+[31m-    "    \"source_train\": (10, 7657, 139238),\n",[m
+[31m-    "    \"unused_medium_train\": (19, 16134, 279090),\n",[m
+[31m-    "    \"target_train_unlabeled\": (1, 352, 0),\n",[m
+[31m-    "    \"test_low\": (8, 6987, 99867),\n",[m
+[31m-    "    \"test_medium\": (10, 7925, 171551),\n",[m
+[31m-    "    \"test_high\": (2, 1680, 104466),\n",[m
+[31m-    "}\n",[m
+[31m-    "\n",[m
+[31m-    "def require(condition, message):\n",[m
+[31m-    "    if not condition:\n",[m
+[31m-    "        raise RuntimeError(message)\n",[m
+[31m-    "\n",[m
+[31m-    "def relative_stems(folder, pattern):\n",[m
+[31m-    "    return {p.relative_to(folder).with_suffix(\"\") for p in folder.rglob(pattern)}\n",[m
+[31m-    "\n",[m
+[31m-    "def verify(root):\n",[m
+[31m-    "    print(\"Checking prepared dataset:\", root)\n",[m
+[31m-    "    manifest = json.loads((root / \"splits/sequences.json\").read_text(encoding=\"utf-8\"))\n",[m
+[31m-    "    stats = json.loads((root / \"splits/statistics.json\").read_text(encoding=\"utf-8\"))\n",[m
+[31m-    "    splits = manifest[\"splits\"]\n",[m
+[31m-    "    members = [seq for sequences in splits.values() for seq in sequences]\n",[m
+[31m-    "    require(len(members) == len(set(members)) == 50, \"Sequence split overlaps or is incomplete.\")\n",[m
+[31m-    "    require(set(splits) == set(stats) == set(EXPECTED), \"Unexpected split roles.\")\n",[m
+[31m-    "    require(splits[\"target_train_unlabeled\"] == [\"M0501\"], \"The adaptation sequence differs.\")\n",[m
+[31m-    "    require(set(splits[\"test_high\"]) == {\"M0601\", \"M0701\"}, \"The high-altitude test sequences differ.\")\n",[m
+[31m-    "\n",[m
+[31m-    "    for role, (sequence_count, frame_count, box_count) in EXPECTED.items():\n",[m
+[31m-    "        entry = stats[role]\n",[m
+[31m-    "        require(len(splits[role]) == sequence_count, f\"{role}: sequence count differs.\")\n",[m
+[31m-    "        require((entry[\"sequences\"], entry[\"frames\"], entry[\"boxes\"]) ==\n",[m
+[31m-    "                (sequence_count, frame_count, box_count), f\"{role}: statistics differ.\")\n",[m
+[31m-    "        images = relative_stems(root / \"yolo\" / \"images\" / role, \"*.jpg\")\n",[m
+[31m-    "        labels = relative_stems(root / \"yolo\" / \"labels\" / role, \"*.txt\")\n",[m
+[31m-    "        exported = role != \"unused_medium_train\"\n",[m
+[31m-    "        require(len(images) == (frame_count if exported else 0), f\"{role}: image count differs.\")\n",[m
+[31m-    "        require({p.parts[0] for p in images} == (set(splits[role]) if exported else set()),\n",[m
+[31m-    "                f\"{role}: exported sequences differ from the manifest.\")\n",[m
+[31m-    "        has_labels = exported and role != \"target_train_unlabeled\"\n",[m
+[31m-    "        require(labels == (images if has_labels else set()), f\"{role}: image/label pairing differs.\")\n",[m
+[31m-    "        print(f\"{role:24} {len(images):>6,} images  {len(labels):>6,} label files\")\n",[m
+[31m-    "\n",[m
+[31m-    "    print(\"PASS: 24,601 images, 24,249 label files, and all expected splits are accessible.\")\n",[m
+[31m-    "    return root\n",[m
+[31m-    "\n",[m
+[31m-    "DATASET_ROOT = verify(ROOT)\n"[m
+[31m-   ],[m
+[31m-   "id": "uavdt-08"[m
+[31m-  },[m
+[31m-  {[m
+[31m-   "id": "phase1-audit-intro",[m
+[31m-   "cell_type": "markdown",[m
+[31m-   "metadata": {},[m
+[31m-   "source": [[m
+[31m-    "## Phase 1 altitude audit\n",[m
+[31m-    "\n",[m
+[31m-    "Compare the fraction of small, medium, and large vehicle boxes across the held-out altitude bands. Areas use the original image coordinates after clipping. The boundaries are 32² and 96² pixels. Box distributions describe the dataset and can also reflect differences in scene and camera view."[m
+[31m-   ][m
+[31m-  },[m
+[31m-  {[m
+[31m-   "id": "phase1-audit",[m
+[31m-   "cell_type": "code",[m
+[31m-   "metadata": {},[m
+[31m-   "execution_count": null,[m
+[31m-   "ou

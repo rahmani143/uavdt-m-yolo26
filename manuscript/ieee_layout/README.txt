@@ -1,0 +1,1 @@
+IEEE conference manuscript. Verified at six pages including references. main.tex is the Overleaf entry point. Compile with XeLaTeX. The archive includes the compiled PDF and all referenced artwork, including the supplied Methods workflow. Author details remain placeholders.

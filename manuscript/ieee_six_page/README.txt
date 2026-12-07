@@ -1,0 +1,1 @@
+IEEE conference manuscript, verified at exactly six pages including references. Figure 1 on page 2 uses the supplied original workflow image, converted from WebP to PNG without changing its pixels. The ZIP includes the compiled PDF, LaTeX source and all referenced figures. Import this ZIP to Overleaf and compile main.tex with XeLaTeX. Author details remain placeholders.
