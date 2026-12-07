@@ -18,7 +18,7 @@ __pycache__/
 # Local datasets, papers and generated training artifacts
 /data/
 /work/
-/*.pdf
+*.pdf
 /phase_1/prog.txt
 runs/
 *.zip
@@ -27,3 +27,13 @@ runs/
 *.onnx
 *.engine
 *.cache
+
+# Paper figures and compact, derived plotting data
+!/paper_figures/*.pdf
+!/paper_figures/uavdt_m_paper_figure_data.zip
+
+# Local build and editor files
+.mypy_cache/
+.ruff_cache/
+.DS_Store
+Thumbs.db

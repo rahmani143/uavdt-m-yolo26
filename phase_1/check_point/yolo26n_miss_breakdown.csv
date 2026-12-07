@@ -1,0 +1,6 @@
+subset,vehicles_16_to_lt24,matched_at_025,recovered_at_0001,unmatched_with_candidate_iou_ge_050,unmatched_best_iou_030_to_lt050,unmatched_best_iou_lt030
+low,17699,13720,2028,37,1257,657
+medium,41708,28840,6842,8,2330,3688
+high,72947,4331,14120,24,11662,42810
+M0601,3926,136,1030,6,288,2466
+M0701,69021,4195,13090,18,11374,40344
